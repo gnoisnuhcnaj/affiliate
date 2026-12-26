@@ -277,12 +277,17 @@ async function loginSession(): Promise<string | null> {
 
 let sessionCookie: string | null = null
 
+/** Dashboard mutations are same-origin only, so scripts must name the origin too. */
+function dashboardHeaders(): Record<string, string> {
+  return { origin: new URL(BASE_URL).origin, ...(sessionCookie ? { cookie: sessionCookie } : {}) }
+}
+
 async function api<T>(method: string, urlPath: string, body?: unknown): Promise<T> {
   const res = await fetch(`${BASE_URL}${urlPath}`, {
     method,
     headers: {
       'content-type': 'application/json',
-      ...(sessionCookie ? { cookie: sessionCookie } : {}),
+      ...dashboardHeaders(),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
@@ -460,7 +465,7 @@ async function main() {
     const res = await fetch(`${BASE_URL}/api/products`, {
       method: 'POST',
       body: form,
-      headers: sessionCookie ? { cookie: sessionCookie } : {},
+      headers: dashboardHeaders(),
     })
     const result = (await res.json()) as { product?: { id: string }; error?: string }
     if (!res.ok || !result.product) {
@@ -497,7 +502,7 @@ async function main() {
     const res = await fetch(`${BASE_URL}/api/contents`, {
       method: 'POST',
       body: form,
-      headers: sessionCookie ? { cookie: sessionCookie } : {},
+      headers: dashboardHeaders(),
     })
     const result = (await res.json()) as { added?: Array<{ id: string }>; errors?: string[] }
     if (!res.ok || !result.added?.length) {

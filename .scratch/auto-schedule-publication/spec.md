@@ -1,6 +1,6 @@
 # Panel Publikasi Auto Schedule
 
-**Status:** ready-for-agent
+**Status:** resolved (2026-12-24)
 **Execution:** PAUSED — spec/tiket saja; tunggu instruksi implementasi setelah user mengganti model.
 **Tanggal:** 2026-09-10
 **Author:** assistant sesi utama, ditulis langsung dari keputusan Q1–Q19 dan kode existing.
@@ -125,3 +125,7 @@ These seams and ticket granularity are proposed for handoff, not claimed to have
 ## Further Notes
 
 Companions: [technical contract](technical-contract.md), [code map](handoff-code-map.md), [ReUI reference](component-reference.md), [handoff/index](README.md). User wants a cheaper model to execute later without repeating design interview. All external unknowns have explicit stop conditions; documentation completion is not a claim that implementation or provider integration is verified.
+
+## Comments
+
+- 2026-12-24: draft bersama, tahap publikasi, dispatch, dan rekonsiliasi sudah ada (ADR-0026, 0027, 0034, 0038, 0039). Dicocokkan dengan kode; kriteria di atas tidak diuji ulang satu per satu.

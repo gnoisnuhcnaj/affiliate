@@ -146,7 +146,7 @@ Penyuntingannya dijaga **revisi**: simpan yang membawa revisi usang ditolak, dan
 _Avoid_: caption per platform, template global (itu aturan pembentukan teks, bukan materi satu Content)
 
 **Komentar Sendiri**:
-Komentar atau balasan pada Postingan Utama milik Akun yang sama, berisi teks tambahan dan Link Affiliate produk; bukan komentar Hermes pada postingan orang lain. Pada jalur Mobile MCP (HP terhubung), Facebook dan Instagram kini mengotomatiskan pengiriman Komentar Sendiri tepat setelah Postingan Utama terbit (atau dijadwalkan/di-retry terpisah lewat tahap `comment` / job `mobile_comment` tanpa mengulang Postingan Utama, ADR-0085); pada jalur cloud tanpa HP, Facebook tetap memakai tahap terpisah yang dicatat manual. Threads memakai satu langkah publikasi: pada Auto melalui Buffer, Postingan Utama dan balasan disiapkan serta dikirim bersama sebagai thread baru. Ini bukan kemampuan menambahkan balasan otomatis ke posting lama. Shopee tidak memakainya — produk masuk lewat Keranjang Produk. Histori komentar Threads lama tetap fakta tersendiri; posting lama tanpa balasan tidak dianggap pernah mengirim balasan hanya karena langkahnya kini satu.
+Komentar atau balasan pada Postingan Utama milik Akun yang sama, berisi teks tambahan dan Link Affiliate produk; bukan komentar Hermes pada postingan orang lain. Pada jalur Mobile MCP (HP terhubung), Facebook mengotomatiskan pengiriman Komentar Sendiri tepat setelah Postingan Utama terbit (atau dijadwalkan/di-retry terpisah lewat tahap `comment` / job `mobile_comment` tanpa mengulang Postingan Utama, ADR-0085); Instagram hanya memakai caption, tanpa komentar link (ADR-0094); pada jalur cloud tanpa HP, Facebook tetap memakai tahap terpisah yang dicatat manual. Threads memakai satu langkah publikasi: pada Auto melalui Buffer, Postingan Utama dan balasan disiapkan serta dikirim bersama sebagai thread baru. Ini bukan kemampuan menambahkan balasan otomatis ke posting lama. Shopee tidak memakainya — produk masuk lewat Keranjang Produk. Histori komentar Threads lama tetap fakta tersendiri; posting lama tanpa balasan tidak dianggap pernah mengirim balasan hanya karena langkahnya kini satu.
 _Avoid_: Posting (istilah komentar Hermes), caption, Unggahan kedua
 
 **Postingan Utama**:
@@ -159,7 +159,7 @@ Daftar produk yang disematkan pada Postingan Utama. **Bukan tahap publikasi** �
 Dua mekanismenya berbeda dan tidak boleh dicampur:
 
 - **Shopee** — prasyarat KERAS. Dalam pencatatan manual, `recordManualStage` menolak Postingan Utama bila `cartConfirmed !== true` (ADR-0026). Atestasinya tinggal di `auto_schedule_stages.cartConfirmed`. Pada unggahan otomatis Mobile MCP, Shopee juga langsung menautkan keranjang pada tahap unggah awal.
-- **TikTok** — strategi **organik dulu, keranjang menyusul** (ADR-0080). Unggahan awal TikTok melalui Mobile MCP sengaja **tanpa keranjang** agar distribusi organik naik lebih dulu. Pemasangan keranjang dilakukan beberapa hari kemudian melalui **Antrean Pasang Keranjang TikTok** (`tiktok_cart_jobs`) atau penandaan manual. Centangnya opsional di mana pun publikasi dicatat, disimpan PER PRODUK di `unggahan_cart_products` (2026-09-29), dan dibaca lewat kolom `Keranjang TikTok` di `/uploaded` — terpisah dari kolom `Product`, yang tetap menjawab "produk apa yang dipasarkan". Badge `Belum Ada Keranjang` di panel Platform `/content` menandakan masih ada produk yang belum masuk keranjang.
+- **TikTok** — strategi **organik dulu, keranjang menyusul** (ADR-0080). Unggahan awal TikTok melalui Mobile MCP selalu **tanpa keranjang**, juga pada akun Siap Keranjang (ADR-0094), agar distribusi organik naik lebih dulu. Pemasangan keranjang dilakukan beberapa hari kemudian melalui **Antrean Pasang Keranjang TikTok** (`tiktok_cart_jobs`) atau penandaan manual. Centangnya opsional di mana pun publikasi dicatat, disimpan PER PRODUK di `unggahan_cart_products` (2026-09-29), dan dibaca lewat kolom `Keranjang TikTok` di `/uploaded` — terpisah dari kolom `Product`, yang tetap menjawab "produk apa yang dipasarkan". Badge `Belum Ada Keranjang` di panel Platform `/content` menandakan masih ada produk yang belum masuk keranjang.
 
 `cartConfirmed` di `unggahans.cart_confirmed` TETAP ada: ia bukti "semua" yang dibawa baris yang direkam sebelum tabel per produk lahir (2026-09-23), dan mengabaikannya akan melaporkan pekerjaan selesai sebagai belum.
 _Avoid_: Komentar Sendiri, daftar link komentar, tahap keranjang, syarat penyimpanan
@@ -227,6 +227,24 @@ _Avoid_: reveal (di UI), lihat password (tanpa jejak)
 **Slot Akun Perangkat & Kartu Kesehatan HP**:
 Pemetaan akun ke HP Android fisik mendukung dua lapis yang saling selaras: slot spesifik per platform (`device_platform_account_slots` + `device_platform_states`, maksimal 2 akun per platform per HP, ADR-0087) serta kompatibilitas mundur slot identitas lintas platform (`workspace_device_account_slots`, ADR-0075). Halaman `/accounts → Koneksi perangkat` menampilkan **Grid Card per HP** yang ringkas di luar (status keseluruhan `Aman · Terhubung` / `Perlu Cek` / `Terputus`, 4 baris logo platform & akun terhubung, waktu cek terakhir) dengan **Drawer Detail Teknis** di dalamnya (telemetri baterai/storage/layar, penautan Slot 1–2 per platform, saran tautkan 1-klik, dan tombol **Cek & Deteksi Akun**). Kesehatan sesi disinkronkan secara hibrida tanpa biaya AI: heartbeat USB 15 detik, cek harian 24 jam + cek manual saat HP idle (`poll_due_account_checks` / `complete_account_check` dengan auto-link unik), serta refresh pasif pasca-eksekusi upload/keranjang/komentar; hasilnya tampil dua arah di kolom **Perangkat HP** pada tabel Account, menjadi **Pre-Flight Gate** pemblokir dini pada `/content`, Planner Mingguan, dan Keranjang TikTok saat sesi terkonfirmasi `Sesi Logout`/`App Kosong`/`Salah Akun`, serta tampil pada kartu **HP Kantor** di Overview (`/`).
 _Avoid_: mengasumsikan sesi aplikasi sehat ketika sudah terdeteksi logout/app kosong/salah akun, memblokir penjadwalan untuk slot baru berstatus `Belum Dicek`
+
+**Performa & "biasanya"**:
+Tampilan kedua di Uploaded: satu baris per Content, satu kolom per platform. **Biasanya** adalah nilai tengah postingan lain dari akun dan platform yang sama di umur yang sama (hari ke-1, 3, 7, atau 30); tanda ↑ dan ↓ hanya untuk yang jauh dari biasanya (ADR-0099).
+_Avoid_: membandingkan views postingan beda umur, rata-rata (yang dipakai median)
+
+**Siapkan HP**:
+Panduan enam langkah dari PC kosong sampai HP siap dipakai (ADR-0100). Setiap langkah dicek dari laporan PC dan HP, bukan dicentang user. **Uji gerak** berarti PC benar-benar membuka aplikasi di HP dan membaca layarnya.
+_Avoid_: pairing, ADB, Mobile MCP (istilah teknis, tidak untuk user), onboarding (itu undangan anggota tim)
+
+**Alur HP**:
+Urutan langkah yang diajarkan agent di satu HP untuk satu platform, disimpan sebagai versi, lalu dijalankan Connector sendiri tanpa agent (ADR-0097). Jenisnya **Upload Konten** untuk keempat platform HP (ADR-0098) dan **Baca Performa** untuk Shopee. Versi baru harus lolos **Uji** di HP yang sama dan diaktifkan manusia lewat *Pakai versi ini*; hanya satu versi yang dipakai per HP dan platform.
+Alur Upload berhenti di depan tombol Posting; yang menekannya selalu Connector, dan bila alurnya tidak cocok upload dilanjutkan dengan **langkah bawaan**.
+_Avoid_: script HP (agent tidak mengirim kode), langkah bawaan (itu kode upload di Connector), selector (itu kamus tombol ADR-0089)
+
+**Kalibrasi Alur**:
+Sesi belajar satu Alur HP: agent mencoba langkah, melaporkan hasilnya satu per satu ke website, lalu menyimpan versi. **Kalibrasi ulang** dimulai dari **langkah yang rusak**, yaitu langkah tempat alur berhenti karena layar aplikasi berubah.
+Untuk upload, **video contoh** dari satu Content disalin ke HP dulu dan tidak pernah diterbitkan.
+_Avoid_: menyebut alur rusak saat HP terkunci atau logout (itu masalah HP, bukan alur)
 
 **Penjadwalan Mobile MCP, Blok Sesi Akun (1 Jam), & Jam Sibuk HP**:
 Penjadwalan unggahan TikTok, Instagram, Facebook, dan Shopee melalui HP fisik yang terikat pada **Slot Akun Perangkat** (ADR-0076, diperbarui ADR-0081). Status live HP (`Terhubung` bila `state = 'device'` dalam 45 detik terakhir, `Offline`, atau `Tidak diizinkan`) tampil di Workspace `/content` dan dialog jadwal. Penjadwalan waktu WIB masa depan tetap diizinkan saat HP offline dan disimpan durabel di `auto_schedule_stages` (`providerId = 'mobile-mcp'`). Untuk mengakomodasi pergantian profil aplikasi di satu HP fisik tanpa tabrakan, server dan kalender menerapkan dua aturan jarak pada `deviceId` yang sama:

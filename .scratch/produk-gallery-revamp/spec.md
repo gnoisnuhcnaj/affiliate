@@ -1,6 +1,6 @@
 # Spec: Produk ↔ Gallery — registry terintegrasi, upload panel, dan cover kolase
 
-Status: ready-for-agent
+Status: resolved (2026-12-24)
 
 ## Problem Statement
 
@@ -74,3 +74,7 @@ Foto Gallery dikaitkan secara nyata ke produk di registry Produk. Upload foto pi
 - Perubahan payload agent memerlukan update `docs/hermes-agent-brief.md` (kontrak caption) — Hermes belum dipasang, jadi tidak ada risiko backward-compat eksternal.
 - Produksi belum menjalankan migration 0002 (tabel products) maupun kode terbaru; migration 0003 ini additive sehingga aman berapapun urutan apply saat deploy.
 - PGlite lokal rentan corrupt bila dev server dimatikan kasar — matikan graceful, dan `pnpm seed:demo` dapat meregenerasi seluruh dummy kapan saja.
+
+## Comments
+
+- 2026-12-24: semua tiket (01–07) selesai. Dicocokkan dengan kode; kriteria di atas tidak diuji ulang satu per satu.

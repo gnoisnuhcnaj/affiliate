@@ -868,7 +868,12 @@ export function CarouselBody({
                       metrics (py-2/px-4, 14px). */}
                   <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 p-6 z-20">
                     <div>
-                      <h3 className="text-2xl font-bold text-white drop-shadow-lg line-clamp-2 leading-snug">
+                      <h3
+                        className={cn(
+                          'text-2xl font-bold text-white drop-shadow-lg line-clamp-2 leading-snug',
+                          overlay !== 'product' && 'whitespace-nowrap',
+                        )}
+                      >
                         {overlay === 'product'
                           ? product.productName
                           : (product.contentCode ?? '—')}
@@ -1081,7 +1086,7 @@ export function ProductCarouselModal({
           keepOpenDuringRadixDropdown(event)
         }}
         onFocusOutside={keepOpenDuringRadixDropdown}
-        className={`${CAROUSEL_DRAWER_WIDTH} sm:w-[min(calc((100dvh-120px)*9/16+6rem),calc(100%-2rem))] sm:px-12 max-w-none sm:max-w-none gap-0 border-0 bg-transparent p-0 ring-0 shadow-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent [&>[data-slot=dialog-overlay]]:backdrop-blur-none`}
+        className={`${CAROUSEL_DRAWER_WIDTH} sm:w-[min(calc((100dvh-120px)*9/16+6rem),calc(100%-2rem))] sm:px-12 max-w-none sm:max-w-none gap-0 max-h-none overflow-visible rounded-none border-0 bg-transparent p-0 ring-0 shadow-none dark:bg-transparent [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent [&>[data-slot=dialog-overlay]]:backdrop-blur-none`}
       >
         {/* sr-only title labels the dialog for a11y. It pins to the OPENING
             slide (initialIndex) — once the user scrolls products the visible

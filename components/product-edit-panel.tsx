@@ -7,6 +7,9 @@ import { toast } from 'sonner'
 import { Autocomplete } from './autocomplete-combobox'
 import { AffiliateLinkSection } from './affiliate-link-section'
 import { type PicMemberOption } from './content-upload-sheet'
+import { XIcon } from 'lucide-react'
+import { SETTINGS_FOOTER_BUTTONS, SETTINGS_ROUND_BUTTON, SETTINGS_TOP_BAR } from '@/lib/settings-list-styles'
+import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
@@ -296,30 +299,25 @@ export function ProductEditPanel({
   }
 
   return (
-    // Surface, title and paddings mirror the Register Produk / Register Content
-    // dialogs (2026-10-07): same `ring-1 ring-foreground/10` instead of a hard
-    // `border`, same `p-6 pb-4` header with an 18px title, same `p-6 pb-2` body
-    // and `p-6 pt-4 bg-muted/50` footer. The two surfaces sit one click apart —
-    // the dialog registers, this edits — and used to read as different
-    // components: this one was 384px with a 14px title against the dialog's
-    // 416px and 18px, so opening Edit after registering felt like landing
-    // somewhere else.
-    <div className="flex h-full w-full flex-col overflow-hidden rounded-xl bg-popover text-popover-foreground ring-1 ring-foreground/10 shadow-lg">
-      <div className="flex items-start justify-between gap-3 border-b p-6 pb-4">
-        <p className="text-lg font-medium leading-none">Edit Produk</p>
+    // Same shell as the Register Produk dialog: one click apart, so they must
+    // read as the same component (2026-10-07; list look since ADR-0095).
+    <div className="settings-form flex h-full w-full flex-col overflow-hidden rounded-[2rem] bg-muted text-popover-foreground shadow-lg ring-1 ring-foreground/10 dark:bg-background">
+      <div className={cn(SETTINGS_TOP_BAR, 'relative')}>
         <Button
-          variant="ghost"
-          size="icon-sm"
+          variant="outline"
+          size="icon"
           aria-label="Tutup panel"
-          className="mt-0.5 shrink-0 text-muted-foreground hover:text-foreground"
+          className={SETTINGS_ROUND_BUTTON}
           onClick={onClose}
         >
-          ✕
+          <XIcon />
         </Button>
+        <p className="text-base font-medium leading-none">Edit Produk</p>
       </div>
 
       <ScrollArea className="min-h-0 flex-1">
-        <FieldGroup className="p-6 pb-2">
+        <div className="px-5 py-2">
+        <FieldGroup>
           {/* Brand first, then the name: the operator picks (or types) the brand
               they are cataloguing under and only then identifies the product
               inside it — the same top-down order the brand filter implies. */}
@@ -361,14 +359,14 @@ export function ProductEditPanel({
 
           <Field data-invalid={badShopeeLink || badShopeeRequired || undefined}>
             <FieldLabel htmlFor="edit-panel-shopee">Link produk Shopee</FieldLabel>
-            <div className="flex items-center gap-2">
+            <div className="settings-value">
               <Input
                 id="edit-panel-shopee"
                 value={shopeeLink}
                 onChange={(e) => shopeeField.handlers.onChange(e.target.value)}
                 onBlur={shopeeField.handlers.onBlur}
                 aria-invalid={badShopeeLink || badShopeeRequired || undefined}
-                className="flex-1 truncate font-mono text-xs"
+                className="flex-1 truncate"
                 placeholder="Belum diisi"
                 disabled={saving}
               />
@@ -391,7 +389,7 @@ export function ProductEditPanel({
               onChange={(e) => tiktokField.handlers.onChange(e.target.value)}
               onBlur={tiktokField.handlers.onBlur}
               aria-invalid={badTiktokLink || undefined}
-              className="truncate font-mono text-xs"
+              className="truncate"
               placeholder="Opsional"
               disabled={saving}
             />
@@ -410,7 +408,7 @@ export function ProductEditPanel({
           <div className="grid gap-4 sm:grid-cols-2">
             <Field>
               <FieldLabel>Date Register</FieldLabel>
-              <span className="text-sm text-muted-foreground">
+              <span className="settings-value">
                 {formatDateTime(product.uploadedAt)}
               </span>
             </Field>
@@ -440,15 +438,14 @@ export function ProductEditPanel({
             </Field>
           </div>
         </FieldGroup>
+        </div>
       </ScrollArea>
 
-      {/* Same footer shape as the Register Produk dialog: muted strip, 24px
-          side padding, actions against the right edge. `Simpan` leads with the
-          primary variant; Batal appears only when there is something to
-          discard, so a settled panel shows one control. */}
-      <div className="flex items-center justify-end gap-2 border-t bg-muted/50 p-6 pt-4">
+      {/* `Simpan` leads with the primary variant; Batal appears only when there
+          is something to discard, so a settled panel shows one control. */}
+      <div className={cn(SETTINGS_FOOTER_BUTTONS, 'flex items-center gap-2 px-5 pt-3 pb-5')}>
         {hasChanges && (
-          <Button variant="ghost" onClick={resetDrafts} disabled={saving}>
+          <Button variant="outline" onClick={resetDrafts} disabled={saving}>
             Batal
           </Button>
         )}

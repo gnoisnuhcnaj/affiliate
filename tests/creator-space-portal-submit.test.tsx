@@ -63,6 +63,7 @@ vi.mock('@/components/ui/dialog', async () => {
       ) : null
     },
     DialogHeader: ({ children, className }: { children: ReactNode; className?: string }) => <div className={className}>{children}</div>,
+    DialogFooter: ({ children }: { children: ReactNode }) => <div>{children}</div>,
     DialogTitle: ({ children }: { children: ReactNode }) => <h2>{children}</h2>,
   }
 })
@@ -149,12 +150,12 @@ function postCalls() {
 }
 
 describe('Creator Space Portal submit integration', () => {
-  it('shows a disabled Auto format field beside Brand', () => {
+  it('shows a disabled Auto format field in the same card as Brand', () => {
     setupPortal()
     const format = screen.getByRole('textbox', { name: 'Format' }) as HTMLInputElement
     expect(format.disabled).toBe(true)
     expect(format.placeholder).toBe('Auto')
-    expect(format.closest('[data-slot="field-group"]')?.className).toContain('grid-cols-2')
+    expect(format.closest('[data-slot="field-group"]')?.contains(screen.getByRole('combobox', { name: 'Brand' }))).toBe(true)
   })
   it('derives Carousel when adding media and returns to one field when removing it', () => {
     setupPortal()

@@ -36,7 +36,7 @@ vi.mock('@/components/creator-space-submit-feedback', () => ({
   CREATOR_SPACE_SUBMIT_SUCCESS_DIALOG_CLASS: '',
 }))
 vi.mock('@/components/creator-space-history-timeline', () => ({ CreatorSpaceHistoryTimeline: () => null }))
-vi.mock('@/components/ui/dialog', () => ({ Dialog: () => null, DialogContent: () => null, DialogHeader: () => null, DialogTitle: () => null }))
+vi.mock('@/components/ui/dialog', () => ({ Dialog: () => null, DialogContent: () => null, DialogFooter: () => null, DialogHeader: () => null, DialogTitle: () => null }))
 vi.mock('@/components/ui/alert-dialog', () => ({ AlertDialog: () => null, AlertDialogContent: () => null, AlertDialogHeader: () => null, AlertDialogTitle: () => null, AlertDialogDescription: () => null, AlertDialogFooter: () => null, AlertDialogCancel: () => null }))
 vi.mock('@/components/content-upload-sheet', () => ({ NewContentSheet: () => null }))
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))

@@ -1,6 +1,21 @@
 import type { z } from 'zod'
 import type { MobileCalibrationConfig } from '../protocol/mobile-calibration'
 import {
+  flowAcknowledgedResponseSchema,
+  getUploadFlowResponseSchema,
+  isMobileFlowTarget,
+  pollDueFlowRunsResponseSchema,
+  type ActiveUploadFlow,
+  type ClaimedFlowRun,
+  type ClaimedUploadTest,
+  type CompleteFlowPreparationInput,
+  type CompleteFlowRunInput,
+  type DueFlowWork,
+  type FlowPreparation,
+  type GetUploadFlowInput,
+  type ReportFlowStepInput,
+} from '../protocol/mobile-flow'
+import {
   MOBILE_UPLOAD_RENEW_INTERVAL_MS,
   checkpointJobResponseSchema,
   completeAccountCheckResponseSchema,
@@ -17,6 +32,7 @@ import {
   type DeviceTelemetryItem,
   type MobileCommentOutcome,
 } from '../protocol/mobile-upload-jobs'
+import type { FlowHooks, MobileFlowOutcome, MobileFlowRunner } from './mobile-flow-engine'
 import type { StagedJobMedia } from './mobile-media-transfer'
 import type {
   CapturedFailureScreenshot,
@@ -96,6 +112,11 @@ export interface MobileUploadJobsClient {
     },
     signal?: AbortSignal,
   ): Promise<{ ok: true; updatedPlatforms: number; autoLinkedCount: number }>
+  pollDueFlowRuns?(idleSerials: readonly string[], signal?: AbortSignal): Promise<DueFlowWork>
+  completeFlowPreparation?(input: CompleteFlowPreparationInput, signal?: AbortSignal): Promise<{ ok: true }>
+  getUploadFlow?(input: GetUploadFlowInput, signal?: AbortSignal): Promise<ActiveUploadFlow | null>
+  reportFlowStep?(input: ReportFlowStepInput, signal?: AbortSignal): Promise<{ ok: true }>
+  completeFlowRun?(input: CompleteFlowRunInput, signal?: AbortSignal): Promise<{ ok: true }>
 }
 
 export interface MobileMediaStagerLike {
@@ -266,6 +287,28 @@ export function createMobileUploadJobsClient(options: {
         signal,
       )
     },
+    async pollDueFlowRuns(idleSerials, signal) {
+      const unique = [...new Set(idleSerials)]
+      if (unique.length === 0) return { runs: [], preparations: [], cleanups: [] }
+      return postJson(
+        { action: 'poll_due_flow_runs', idleSerials: unique },
+        pollDueFlowRunsResponseSchema,
+        signal,
+      )
+    },
+    async completeFlowPreparation(input, signal) {
+      return postJson({ action: 'complete_flow_preparation', ...input }, flowAcknowledgedResponseSchema, signal)
+    },
+    async getUploadFlow(input, signal) {
+      const parsed = await postJson({ action: 'get_upload_flow', ...input }, getUploadFlowResponseSchema, signal)
+      return parsed.flow
+    },
+    async reportFlowStep(input, signal) {
+      return postJson({ action: 'report_flow_step', ...input }, flowAcknowledgedResponseSchema, signal)
+    },
+    async completeFlowRun(input, signal) {
+      return postJson({ action: 'complete_flow_run', ...input }, flowAcknowledgedResponseSchema, signal)
+    },
   }
 }
 
@@ -309,6 +352,18 @@ function sanitizeFailureMessage(error: unknown, fallback: string): string {
   return clean.length > 280 ? `${clean.slice(0, 277)}...` : clean
 }
 
+/** Traces carry on-screen labels; an over-long message would be a 400 and lose the outcome. */
+function clampFailureText(payload: CompleteJobPayload): CompleteJobPayload {
+  const comment = payload.commentOutcome
+  return {
+    ...payload,
+    ...(payload.failureMessage ? { failureMessage: payload.failureMessage.slice(0, 1200) } : {}),
+    ...(comment?.failureMessage
+      ? { commentOutcome: { ...comment, failureMessage: comment.failureMessage.slice(0, 1200) } }
+      : {}),
+  }
+}
+
 export interface MultiDeviceUploadScheduler {
   runTick(signal?: AbortSignal): Promise<{
     onlineCount: number
@@ -333,6 +388,8 @@ export function createMultiDeviceUploadScheduler(options: {
   metricsSyncIntervalMs?: number
   accountChecker?: DeviceAccountChecker
   accountCheckIntervalMs?: number
+  /** Replays stored phone flows (ADR-0097): calibration tests and scheduled readings. */
+  flowRunner?: MobileFlowRunner
   now?: () => number
   heartbeatDevices?: (devices: readonly SchedulerDevice[], signal?: AbortSignal) => Promise<void>
   collectDeviceTelemetry?: (
@@ -353,7 +410,7 @@ export function createMultiDeviceUploadScheduler(options: {
   onStatusChange?: (status: string) => void
 }): MultiDeviceUploadScheduler {
   const renewIntervalMs = options.renewIntervalMs ?? MOBILE_UPLOAD_RENEW_INTERVAL_MS
-  const completeRetryDelaysMs = options.completeRetryDelaysMs ?? [500, 1500]
+  const completeRetryDelaysMs = options.completeRetryDelaysMs ?? [500, 1500, 5000, 15_000, 30_000]
   const metricsSyncIntervalMs = options.metricsSyncIntervalMs ?? 5 * 60_000
   const accountCheckIntervalMs = options.accountCheckIntervalMs ?? 30_000
   const clock = options.now ?? Date.now
@@ -379,7 +436,8 @@ export function createMultiDeviceUploadScheduler(options: {
     }
   }
 
-  async function completeJobWithRetry(payload: CompleteJobPayload): Promise<void> {
+  async function completeJobWithRetry(rawPayload: CompleteJobPayload): Promise<void> {
+    const payload = clampFailureText(rawPayload)
     const maxAttempts = completeRetryDelaysMs.length + 1
     for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
       try {
@@ -397,6 +455,19 @@ export function createMultiDeviceUploadScheduler(options: {
         }
       }
     }
+  }
+
+  /** The customer's own upload steps for this phone, if any; otherwise the built-in ones run. */
+  async function loadUploadFlow(
+    job: ClaimedMobileUploadJob,
+    signal: AbortSignal,
+  ): Promise<ActiveUploadFlow | undefined> {
+    if ((job.jobKind ?? 'content_upload') !== 'content_upload') return undefined
+    if (!options.jobsClient.getUploadFlow || !isMobileFlowTarget(job.platform, 'upload_post')) return undefined
+    const flow = await options.jobsClient
+      .getUploadFlow({ stageId: job.stageId, deviceSerial: job.deviceSerial, claimToken: job.claimToken }, signal)
+      .catch(() => null)
+    return flow ?? undefined
   }
 
   async function executeClaimedJob(job: ClaimedMobileUploadJob, signal?: AbortSignal): Promise<void> {
@@ -532,7 +603,17 @@ export function createMultiDeviceUploadScheduler(options: {
             )
             checkpointedPublishing = true
 
-            const result = await options.uploadDriver(job, staged, jobSignal)
+            const flow = await loadUploadFlow(job, jobSignal)
+            const result = await options.uploadDriver(
+              job,
+              staged,
+              jobSignal,
+              flow && {
+                steps: flow.steps,
+                onPrepared: (outcome) =>
+                  void completeFlowRun({ ...flow, deviceSerial: job.deviceSerial }, outcome),
+              },
+            )
             if (result.outcome === 'published') {
               const commentOutcome: MobileCommentOutcome | undefined = result.commentOutcome
                 ? {
@@ -722,6 +803,174 @@ export function createMultiDeviceUploadScheduler(options: {
     }
   }
 
+  /** Reports how a flow went. A lost report must never disturb the phone's own work. */
+  async function completeFlowRun(
+    claim: { runId: string; claimToken: string; deviceSerial: string },
+    outcome: MobileFlowOutcome,
+  ): Promise<void> {
+    await options.jobsClient
+      .completeFlowRun?.({
+        runId: claim.runId,
+        claimToken: claim.claimToken,
+        deviceSerial: claim.deviceSerial,
+        ok: outcome.ok,
+        steps: outcome.steps,
+        stepFault: outcome.stepFault,
+        ...(Object.keys(outcome.metrics).length > 0 ? { metrics: outcome.metrics } : {}),
+        ...(outcome.failedStepId ? { failedStepId: outcome.failedStepId } : {}),
+        ...(outcome.message ? { message: outcome.message.slice(0, 300) } : {}),
+        ...(outcome.screenshot
+          ? {
+              failureScreenshotBase64: outcome.screenshot.base64,
+              failureScreenshotMimeType: outcome.screenshot.mimeType,
+            }
+          : {}),
+      })
+      .catch(() => {})
+  }
+
+  const stoppedOutcome = (message: string): MobileFlowOutcome => ({
+    ok: false,
+    steps: [],
+    metrics: {},
+    stepFault: false,
+    message,
+  })
+
+  /** Replays an upload flow with a real Content, through the real driver, without publishing. */
+  async function rehearseUpload(run: ClaimedUploadTest, hooks: FlowHooks): Promise<MobileFlowOutcome> {
+    const { signal } = hooks
+    const nowIso = new Date(clock()).toISOString()
+    let staged: StagedJobMedia | null = null
+    try {
+      staged = await options.mediaStager.stageJobMediaToDevice({
+        jobId: run.runId,
+        queueId: run.runId,
+        expectedSerial: run.deviceSerial,
+        signal,
+      })
+      let outcome: MobileFlowOutcome | null = null
+      const result = await options.uploadDriver(
+        {
+          ...run.upload,
+          jobKind: 'content_upload',
+          stageId: run.runId,
+          queueId: run.runId,
+          workspaceId: 'flow-test',
+          deviceId: 'flow-test',
+          deviceName: run.deviceName,
+          deviceSerial: run.deviceSerial,
+          slotNumber: 1,
+          platform: run.platform,
+          scheduledAt: nowIso,
+          claimToken: run.claimToken,
+          fence: 1,
+          leaseExpiresAt: nowIso,
+        },
+        staged,
+        signal,
+        {
+          steps: run.steps,
+          rehearsal: true,
+          onStep: hooks.onStep,
+          onPrepared: (prepared) => {
+            outcome = prepared
+          },
+        },
+      )
+      // Without an outcome the driver stopped earlier: phone, app or account trouble.
+      return outcome ?? stoppedOutcome(result.outcome === 'published' ? '' : result.failureMessage)
+    } catch (error) {
+      return stoppedOutcome(sanitizeFailureMessage(error, 'Video contoh gagal disalin ke HP'))
+    } finally {
+      await staged?.cleanup().catch(() => {})
+    }
+  }
+
+  async function executeFlowRun(run: ClaimedFlowRun, signal?: AbortSignal): Promise<void> {
+    const { flowRunner, jobsClient } = options
+    try {
+      const prep = await options.prepareDeviceForMetrics?.(run.deviceSerial, signal)
+      if (prep && !prep.ok) {
+        await completeFlowRun(run, stoppedOutcome(prep.failureMessage))
+        return
+      }
+      const hooks: FlowHooks = {
+        signal,
+        // Only a test has someone watching; scheduled readings stay quiet until they finish.
+        ...(run.mode === 'test' && jobsClient.reportFlowStep
+          ? {
+              onStep: async (stepId, status, message) => {
+                await jobsClient.reportFlowStep?.(
+                  {
+                    runId: run.runId,
+                    deviceSerial: run.deviceSerial,
+                    claimToken: run.claimToken,
+                    stepId,
+                    status,
+                    ...(message ? { message: message.slice(0, 300) } : {}),
+                  },
+                  signal,
+                )
+              },
+            }
+          : {}),
+      }
+      if (run.kind === 'upload_post') await completeFlowRun(run, await rehearseUpload(run, hooks))
+      else if (flowRunner) await completeFlowRun(run, await flowRunner(run, hooks))
+    } finally {
+      inFlightBySerial.delete(run.deviceSerial)
+      emitStatus()
+    }
+  }
+
+  /** Leaves an example video on the phone while an agent is learning to upload. */
+  async function executeFlowPreparation(preparation: FlowPreparation, signal?: AbortSignal): Promise<void> {
+    const { runId, deviceSerial, claimToken } = preparation
+    let failure: string | null = null
+    try {
+      await options.mediaStager.stageJobMediaToDevice({
+        jobId: runId,
+        queueId: runId,
+        expectedSerial: deviceSerial,
+        signal,
+      })
+    } catch (error) {
+      failure = sanitizeFailureMessage(error, 'Video contoh gagal disalin ke HP').slice(0, 300)
+    }
+    await options.jobsClient
+      .completeFlowPreparation?.({
+        runId,
+        deviceSerial,
+        claimToken,
+        ok: failure === null,
+        ...(failure ? { message: failure } : {}),
+      })
+      .catch(() => {})
+    inFlightBySerial.delete(deviceSerial)
+    emitStatus()
+  }
+
+  async function pollFlowWork(serials: readonly string[], signal?: AbortSignal): Promise<void> {
+    if (serials.length === 0 || !options.flowRunner || !options.jobsClient.pollDueFlowRuns) return
+    const work = await options.jobsClient.pollDueFlowRuns(serials, signal).catch(() => null)
+    if (!work) return
+    // Old example videos go first, so the gallery shows only the one the next run needs.
+    await Promise.all(
+      work.cleanups.map(({ runId, deviceSerial }) =>
+        options.mediaStager.cleanupJobMedia({ jobId: runId, expectedSerial: deviceSerial, signal }).catch(() => {}),
+      ),
+    )
+    for (const run of work.runs) {
+      if (inFlightBySerial.has(run.deviceSerial)) continue
+      inFlightBySerial.set(run.deviceSerial, executeFlowRun(run, signal))
+    }
+    for (const preparation of work.preparations) {
+      if (inFlightBySerial.has(preparation.deviceSerial)) continue
+      inFlightBySerial.set(preparation.deviceSerial, executeFlowPreparation(preparation, signal))
+    }
+  }
+
   return {
     async runTick(signal) {
       if (stopped || signal?.aborted) {
@@ -747,8 +996,12 @@ export function createMultiDeviceUploadScheduler(options: {
         }
       }
 
+      const nameBySerial = new Map(devices.map((device) => [device.id, device.name.trim().slice(0, 100)]))
       const deviceTelemetry = options.collectDeviceTelemetry
-        ? await options.collectDeviceTelemetry(idleSerials, signal).catch(() => [])
+        ? (await options.collectDeviceTelemetry(idleSerials, signal).catch(() => [])).map((item) => ({
+            ...item,
+            ...(nameBySerial.get(item.serial) ? { name: nameBySerial.get(item.serial) } : {}),
+          }))
         : undefined
       const claimedJobs = await options.jobsClient.pollDueJobs(idleSerials, signal, deviceTelemetry)
       let startedCount = 0
@@ -758,6 +1011,11 @@ export function createMultiDeviceUploadScheduler(options: {
         const worker = executeClaimedJob(job, signal)
         inFlightBySerial.set(job.deviceSerial, worker)
       }
+
+      await pollFlowWork(
+        idleSerials.filter((serial) => !inFlightBySerial.has(serial)),
+        signal,
+      )
 
       if (options.accountChecker && options.jobsClient.pollDueAccountChecks) {
         const nowMs = clock()

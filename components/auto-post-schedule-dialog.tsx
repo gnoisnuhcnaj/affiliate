@@ -10,7 +10,9 @@ import { Calendar } from '@/components/ui/calendar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Field, FieldError, FieldLabel } from '@/components/ui/field'
+import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { SETTINGS_BLOCK } from '@/lib/settings-list-styles'
+import { cn } from '@/lib/utils'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Badge } from '@/components/reui/badge'
 import { BUSINESS_TIMEZONE, businessDateToday, businessDayKey } from '@/lib/day-window'
@@ -110,7 +112,7 @@ export function AutoPostScheduleDialog({ target, onClose, onSubmitted }: {
       contentId: entry.contentId,
       contentCode: entry.contentCode,
       accountId: data.account.id,
-      accountUsername: data.account.username,
+      accountUsername: data.account.identity,
       platform: data.account.platform,
       scheduledAt: entry.scheduledAt,
       status: entry.status,
@@ -153,12 +155,11 @@ export function AutoPostScheduleDialog({ target, onClose, onSubmitted }: {
       const currentKey =
         target.kind === 'comment' ? `comment:${target.queueId}` : target.queueId
       const conflict = findConflictingDeviceEntry(iso, activeDeviceEntries, currentKey, {
-        currentUsername: data.account.username,
+        currentUsername: data.account.identity,
       })
       if (conflict) {
         const conflictHandle = conflict.accountUsername.replace(/^@+/, '')
-        const sameAccount =
-          conflictHandle.toLowerCase() === data.account.username.trim().replace(/^@+/, '').toLowerCase()
+        const sameAccount = conflictHandle.toLowerCase() === data.account.identity
         setScheduleError(
           sameAccount
             ? `Jam ini bentrok di ${data.device.name} dengan @${conflictHandle} (${conflict.platform} · ${timeFormatter.format(new Date(conflict.scheduledAt))} WIB). Beri jeda minimal ${DEVICE_SCHEDULE_BUFFER_MINUTES} menit.`
@@ -197,7 +198,7 @@ export function AutoPostScheduleDialog({ target, onClose, onSubmitted }: {
 
   return (
     <Dialog open onOpenChange={open => { if (!open && !saving) onClose() }}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl" showCloseButton={!saving}>
+      <DialogContent className="sm:max-w-2xl" showCloseButton={!saving}>
         <DialogHeader>
           <DialogTitle>
             {target.kind === 'comment' ? 'Jadwalkan Komentar Otomatis' : 'Jadwalkan Content'}
@@ -208,7 +209,7 @@ export function AutoPostScheduleDialog({ target, onClose, onSubmitted }: {
         </DialogHeader>
         <div className="flex min-w-0 flex-col gap-4">
           {data?.device && deviceBadge && (
-            <div className="bg-muted/40 border-border flex flex-col gap-1 rounded-lg border px-3 py-2 text-xs">
+            <div className={cn(SETTINGS_BLOCK, 'flex flex-col gap-1 text-xs')}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2">
                   <Smartphone className="text-muted-foreground size-3.5 shrink-0" aria-hidden="true" />
@@ -229,13 +230,14 @@ export function AutoPostScheduleDialog({ target, onClose, onSubmitted }: {
               )}
             </div>
           )}
-          <p className="text-xs text-muted-foreground">
+          <p className="px-1 text-xs text-muted-foreground">
             {data?.device
               ? `Menampilkan jadwal akun ini dan jam sibuk ${data.device.name} (blok sesi akun 1 jam, jeda ${DEVICE_SCHEDULE_BUFFER_MINUTES} menit antar platform). Semua waktu dalam WIB.`
               : 'Hanya jadwal akun ini yang dibuat melalui aplikasi. Semua waktu dalam WIB.'}
           </p>
-          <div className="flex min-w-0 flex-col gap-4 sm:flex-row">
+          <div className={cn(SETTINGS_BLOCK, 'flex min-w-0 flex-col gap-4 p-3 sm:flex-row sm:p-4')}>
             <Calendar
+              className="w-full bg-transparent p-0 sm:w-auto [--cell-size:--spacing(10)] sm:[--cell-size:--spacing(9)]"
               mode="single"
               locale={id}
               timeZone={BUSINESS_TIMEZONE}
@@ -275,7 +277,7 @@ export function AutoPostScheduleDialog({ target, onClose, onSubmitted }: {
                     <ul className="flex flex-col gap-3" aria-label="Jadwal Content akun">
                       {entries.map(entry => (
                         <li key={entry.queueId} className="flex items-start gap-3 border-b pb-3">
-                          {entry.thumbnailUrl && <Image src={entry.thumbnailUrl} alt="" width={40} height={40} className="size-10 shrink-0 object-cover" unoptimized />}
+                          {entry.thumbnailUrl && <Image src={entry.thumbnailUrl} alt="" width={40} height={40} className="size-10 shrink-0 rounded-lg object-cover" unoptimized />}
                           <div className="flex min-w-0 flex-col gap-1">
                             <span className="text-sm font-medium tabular-nums">{timeFormatter.format(new Date(entry.scheduledAt))} WIB</span>
                             <span className="truncate text-sm">{entry.contentCode ?? entry.contentId}</span>
@@ -297,7 +299,7 @@ export function AutoPostScheduleDialog({ target, onClose, onSubmitted }: {
                       </div>
                       <ul className="flex flex-col gap-2" aria-label="Jam sibuk perangkat">
                         {busyOnDay.map(entry => (
-                          <li key={entry.queueId} className="bg-muted/40 flex items-start justify-between gap-2 rounded-md border px-2.5 py-2 text-xs">
+                          <li key={entry.queueId} className="bg-muted/60 flex items-start justify-between gap-2 rounded-2xl px-2.5 py-2 text-xs">
                             <div className="flex min-w-0 flex-col gap-0.5">
                               <span className="font-medium tabular-nums">{timeFormatter.format(new Date(entry.scheduledAt))} WIB</span>
                               <span className="text-muted-foreground truncate">
@@ -319,7 +321,7 @@ export function AutoPostScheduleDialog({ target, onClose, onSubmitted }: {
               )}
             </div>
           </div>
-          <p className="text-xs text-muted-foreground">Tanggal bergaris bawah memiliki jadwal Content.</p>
+          <p className="px-1 text-xs text-muted-foreground">Tanggal bergaris bawah memiliki jadwal Content.</p>
           {data?.device && date && (
             <div className="flex flex-col gap-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -330,7 +332,7 @@ export function AutoPostScheduleDialog({ target, onClose, onSubmitted }: {
                   variant="outline"
                   disabled={saving}
                   onClick={() => {
-                    const nextIso = findNextAvailableDeviceSlot(activeDeviceEntries, data.account.username, {
+                    const nextIso = findNextAvailableDeviceSlot(activeDeviceEntries, data.account.identity, {
                       currentQueueId: target.queueId,
                     })
                     chooseDate(businessDayKey(nextIso))
@@ -346,7 +348,7 @@ export function AutoPostScheduleDialog({ target, onClose, onSubmitted }: {
                   const slotMs = Date.parse(`${date}T${slot}:00+07:00`)
                   const slotConflict = Number.isFinite(slotMs)
                     ? findConflictingDeviceEntry(new Date(slotMs).toISOString(), activeDeviceEntries, target.queueId, {
-                        currentUsername: data.account.username,
+                        currentUsername: data.account.identity,
                       })
                     : null
                   return (
@@ -369,7 +371,7 @@ export function AutoPostScheduleDialog({ target, onClose, onSubmitted }: {
               </div>
             </div>
           )}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <FieldGroup>
             <Field data-invalid={attempted && !!dateError}>
               <FieldLabel htmlFor={`${fieldId}-date`}>Tanggal posting</FieldLabel>
               <Input id={`${fieldId}-date`} type="date" value={date} disabled={saving} aria-invalid={attempted && !!dateError} onChange={event => chooseDate(event.target.value)} />
@@ -380,7 +382,7 @@ export function AutoPostScheduleDialog({ target, onClose, onSubmitted }: {
               <Input id={`${fieldId}-time`} type="time" value={time} disabled={saving} aria-invalid={attempted && !!(timeError || scheduleError)} onChange={event => { setTime(event.target.value); setSubmitError(''); setScheduleError('') }} />
               {attempted && (timeError || scheduleError) && <FieldError>{timeError || scheduleError}</FieldError>}
             </Field>
-          </div>
+          </FieldGroup>
           {submitError && <FieldError>{submitError}</FieldError>}
         </div>
         <DialogFooter>

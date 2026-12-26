@@ -14,11 +14,11 @@ describe('Creator Space motion scopes', () => {
     const motionOverride = 'motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none'
 
     expect(portal).toMatch(/<DialogContent\b[^>]*className=\{cn\('[^']*motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none',/)
-    expect(portal).toContain(`p-6 ${motionOverride} sm:max-w-3xl`)
+    expect(portal).toContain(`'${motionOverride} sm:max-w-3xl'`)
     expect(review).toContain(`<DialogContent className="${motionOverride}">`)
     expect(review).toContain(`<AlertDialogContent className="${motionOverride}">`)
-    expect(review).toContain(`p-6 ${motionOverride} sm:max-w-3xl`)
-    expect(preview).toContain(`p-6 ${motionOverride} sm:max-w-3xl`)
+    expect(review).toContain(`${motionOverride} sm:max-w-3xl`)
+    expect(preview).toContain(`${motionOverride} sm:max-w-3xl`)
     expect(followers).toContain(`<PopoverContent className="w-60 ${motionOverride}">`)
     expect(upload).toContain(`creatorSpaceSource ? '${motionOverride}' : ''`)
   })

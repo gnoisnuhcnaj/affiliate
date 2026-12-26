@@ -1749,6 +1749,108 @@ export const mobileDeviceExecutionLogs = pgTable(
   ],
 ).enableRLS()
 
+/** One saved version of a calibrated phone flow (ADR-0097). Belongs to exactly one phone. */
+export const mobileFlows = pgTable(
+  'mobile_flows',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id').notNull(),
+    deviceId: text('device_id').notNull(),
+    platform: text('platform').notNull(),
+    kind: text('kind').notNull(),
+    version: integer('version').notNull(),
+    /** 'draft' = never switched on, 'active' = used for scheduled runs, 'archived' = replaced. */
+    status: text('status').notNull().default('draft'),
+    steps: jsonb('steps').$type<import('@/connector/protocol/mobile-flow').MobileFlowStep[]>().notNull(),
+    note: text('note'),
+    createdBy: text('created_by').notNull(),
+    /** Last time the connector replayed this version end to end; only tested versions may go live. */
+    testedAt: text('tested_at'),
+    activatedAt: text('activated_at'),
+    activatedBy: text('activated_by'),
+    lastSuccessAt: text('last_success_at'),
+    failStreak: integer('fail_streak').notNull().default(0),
+    brokenStepId: text('broken_step_id'),
+    brokenMessage: text('broken_message'),
+    /** Set once the same screen mismatch repeats: scheduled runs stop until recalibrated. */
+    brokenAt: text('broken_at'),
+    createdAt: text('created_at').notNull().$defaultFn(nowIso),
+    updatedAt: text('updated_at').notNull().$defaultFn(nowIso),
+  },
+  (table) => [
+    uniqueIndex('mobile_flows_version_unique').on(
+      table.workspaceId,
+      table.deviceId,
+      table.platform,
+      table.kind,
+      table.version,
+    ),
+    uniqueIndex('mobile_flows_active_unique')
+      .on(table.workspaceId, table.deviceId, table.platform, table.kind)
+      .where(sql`${table.status} = 'active'`),
+    foreignKey({
+      name: 'mobile_flows_device_fk',
+      columns: [table.workspaceId, table.deviceId],
+      foreignColumns: [workspaceDevices.workspaceId, workspaceDevices.id],
+    }),
+    check('mobile_flows_status_check', sql`${table.status} in ('draft', 'active', 'archived')`),
+    pgPolicy('mobile_flows_scope', {
+      for: 'all',
+      using: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')`,
+      withCheck: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')`,
+    }),
+  ],
+).enableRLS()
+
+/** One pass over a phone flow: the agent learning it, the connector testing it, or a live reading. */
+export const mobileFlowRuns = pgTable(
+  'mobile_flow_runs',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id').notNull(),
+    deviceId: text('device_id').notNull(),
+    platform: text('platform').notNull(),
+    kind: text('kind').notNull(),
+    flowId: text('flow_id').references(() => mobileFlows.id, { onDelete: 'cascade' }),
+    mode: text('mode').notNull(),
+    status: text('status').notNull(),
+    steps: jsonb('steps').$type<import('@/lib/mobile-flow-types').FlowRunStep[]>().notNull(),
+    unggahanId: text('unggahan_id').references(() => unggahans.id, { onDelete: 'set null' }),
+    /** Content whose video, caption and products an upload flow practises with. */
+    contentId: text('content_id').references(() => contents.id, { onDelete: 'set null' }),
+    /** Account the upload flow opens; the phone must be signed in with it. */
+    accountId: text('account_id'),
+    /** Set while the example video of a learning session is on the phone. */
+    mediaReadyAt: text('media_ready_at'),
+    metrics: jsonb('metrics').$type<import('@/connector/protocol/mobile-flow').FlowMetrics>(),
+    message: text('message'),
+    screenshotKey: text('screenshot_key'),
+    claimTokenHash: text('claim_token_hash'),
+    actor: text('actor').notNull(),
+    createdAt: text('created_at').notNull().$defaultFn(nowIso),
+    updatedAt: text('updated_at').notNull().$defaultFn(nowIso),
+    finishedAt: text('finished_at'),
+  },
+  (table) => [
+    index('mobile_flow_runs_device_idx').on(table.workspaceId, table.deviceId, table.createdAt),
+    foreignKey({
+      name: 'mobile_flow_runs_device_fk',
+      columns: [table.workspaceId, table.deviceId],
+      foreignColumns: [workspaceDevices.workspaceId, workspaceDevices.id],
+    }),
+    check('mobile_flow_runs_mode_check', sql`${table.mode} in ('learn', 'test', 'live')`),
+    check(
+      'mobile_flow_runs_status_check',
+      sql`${table.status} in ('queued', 'running', 'passed', 'failed', 'cancelled')`,
+    ),
+    pgPolicy('mobile_flow_runs_scope', {
+      for: 'all',
+      using: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')`,
+      withCheck: sql`${table.workspaceId} = nullif(current_setting('app.workspace_id', true), '')`,
+    }),
+  ],
+).enableRLS()
+
 export const workspaceDeviceJobs = pgTable('workspace_device_jobs', {
   id: text('id').primaryKey(),
   workspaceId: text('workspace_id').notNull(),

@@ -11,6 +11,7 @@ import { DrivePreview } from './drive-preview'
 import { StagedMediaPreview } from './staged-media-preview'
 import { postFormWithProgress } from './upload-request-client'
 import Link from 'next/link'
+import { X } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { ContentProductsTable } from '@/components/content-products-table'
@@ -19,6 +20,9 @@ import { CreatorPicker } from '@/components/creator-picker'
 import { NewActionButton } from '@/components/new-action-button'
 import { ProductPhotoPicker } from '@/components/product-photo-picker'
 import { ProductPhotoStrip } from '@/components/product-photo-strip'
+import {
+  RegisterPlatformsField,
+  RegisterSecondCaptionField, PLATFORM_LABELS } from '@/components/register-publication-fields'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -28,11 +32,20 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
-import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Field, FieldContent, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import { RegisterScheduleField } from '@/components/register-schedule-field'
 import { accountIdentityKey } from '@/lib/auto-schedule'
+import {
+  needsSecondCaption,
+  planRegisterPlatforms,
+  type CrossPostSetting,
+  type RegisterAccount,
+  type RegisterPlatform,
+} from '@/lib/register-publication-plan'
+import { BUSINESS_TIMEZONE } from '@/lib/day-window'
 import type { AccountDeviceSlotSummary } from '@/lib/device-slot-types'
 import {
   deriveJenis,
@@ -45,6 +58,21 @@ import {
   type CreationMethod,
   type MediaKind,
 } from '@/lib/photos'
+import {
+  SETTINGS_BOTTOM_BAR,
+  SETTINGS_CARD,
+  SETTINGS_HEADING,
+  SETTINGS_HINT,
+  SETTINGS_LABEL,
+  SETTINGS_PILL,
+  SETTINGS_ROUND_BUTTON,
+  SETTINGS_ROW,
+  SETTINGS_TEXTAREA,
+  SETTINGS_TOP_BAR,
+  SETTINGS_TRIGGER,
+  SETTINGS_VALUE,
+} from '@/lib/settings-list-styles'
+import { cn } from '@/lib/utils'
 import { MAX_VIDEO_BYTES } from '@/lib/video-upload'
 import {
   discardUploadedVideos,
@@ -79,6 +107,24 @@ interface MediaDraft {
   url: string
   kind: MediaKind
 }
+
+/** One Akun identity, with every platform row it owns. */
+interface RegisterAccountOption {
+  id: string
+  username: string
+  displayLabel: string
+  slot?: AccountDeviceSlotSummary
+  members: RegisterAccount[]
+}
+
+const scheduleStamp = new Intl.DateTimeFormat('id-ID', {
+  timeZone: BUSINESS_TIMEZONE,
+  weekday: 'short',
+  day: 'numeric',
+  month: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+})
 
 export interface UploadableProduct {
   id: string
@@ -177,12 +223,21 @@ export function NewContentSheet({
   const [tags, setTags] = useState<string[]>([])
   const [creatorId, setCreatorId] = useState(creatorSpaceSource?.creatorId ?? '')
   const [accountOptions, setAccountOptions] = useState<
-    Array<{ id: string; username: string; displayLabel: string; slot?: AccountDeviceSlotSummary }> | null
+    RegisterAccountOption[] | null
   >(null)
   const [captionTemplate, setCaptionTemplate] = useState('Cek {produk} di sini: {link}')
   const [accountUsername, setAccountUsername] = useState<string | null>(null)
   const [captionDraft, setCaptionDraft] = useState('')
   const [captionTouched, setCaptionTouched] = useState(false)
+  const [secondCaption, setSecondCaption] = useState('')
+  /** Affiliate link per product; null means only the direct catalog link exists, which is never posted. */
+  const [affiliateLinks, setAffiliateLinks] = useState<ReadonlyMap<string, string | null>>(new Map())
+  const [deviceSlots, setDeviceSlots] = useState<Record<string, AccountDeviceSlotSummary>>({})
+  const [excludedPlatforms, setExcludedPlatforms] = useState<ReadonlySet<RegisterPlatform>>(new Set())
+  const [crossPostPrefs, setCrossPostPrefs] = useState<Record<string, CrossPostSetting>>({})
+  /** Null follows the nearest free hour, which the server recomputes on save. */
+  const [scheduleSlot, setScheduleSlot] = useState<string | null>(null)
+  const [scheduleLater, setScheduleLater] = useState(false)
   const [importMedia, setImportMedia] = useState<CreatorSpaceMediaStatus>({ status: 'idle' })
   const [checkingImport, setCheckingImport] = useState(Boolean(creatorSpaceSource))
   const [uploadingImport, setUploadingImport] = useState(false)
@@ -211,23 +266,37 @@ export function NewContentSheet({
                 username: string
                 groupName?: string | null
                 platform: string
+                tiktokCartStatus?: string
+                bufferReady?: boolean
               }>
               deviceSlots?: Record<string, AccountDeviceSlotSummary>
               captionTemplate?: string
+              crossPostPrefs?: Record<string, CrossPostSetting>
+              options?: Array<{ id: string; affiliateShopeeLink: string | null }>
             }>)
           : null,
       )
       .then((data) => {
         if (cancelled || !data) return
         const slots = data.deviceSlots ?? {}
+        setCrossPostPrefs(data.crossPostPrefs ?? {})
+        setDeviceSlots(slots)
+        setAffiliateLinks(new Map((data.options ?? []).map((option) => [option.id, option.affiliateShopeeLink])))
         if (typeof data.captionTemplate === 'string') setCaptionTemplate(data.captionTemplate)
         const byIdentity = new Map<
           string,
-          { id: string; username: string; displayLabel: string; slot?: AccountDeviceSlotSummary }
+          RegisterAccountOption
         >()
         for (const acc of data.accounts ?? []) {
           const identity = accountIdentityKey(acc)
           if (!identity) continue
+          const member: RegisterAccount = {
+            id: acc.id,
+            platform: acc.platform,
+            username: acc.username,
+            tiktokCartStatus: acc.tiktokCartStatus,
+            bufferReady: acc.bufferReady,
+          }
           const foundSlot = slots[`id:${acc.id}`] ?? slots[identity] ?? slots[`legacy:${identity}`]
           const existing = byIdentity.get(identity)
           if (!existing) {
@@ -236,9 +305,11 @@ export function NewContentSheet({
               username: identity,
               displayLabel: acc.groupName?.trim() || identity,
               slot: foundSlot,
+              members: [member],
             })
-          } else if (!existing.slot && foundSlot) {
-            existing.slot = foundSlot
+          } else {
+            existing.members.push(member)
+            if (!existing.slot && foundSlot) existing.slot = foundSlot
           }
         }
         setAccountOptions(
@@ -302,6 +373,27 @@ export function NewContentSheet({
 
   // Jenis is DERIVED from the queue — never chosen, never stored as state.
   const jenis = deriveJenis(queue)
+
+  const selectedAccount = accountOptions?.find((option) => option.username === accountUsername)
+  const platformPlans = planRegisterPlatforms({
+    accounts: selectedAccount?.members ?? [],
+    deviceSlots,
+    crossPost: accountUsername && Object.hasOwn(crossPostPrefs, accountUsername) ? crossPostPrefs[accountUsername] : undefined,
+    excluded: excludedPlatforms,
+    carousel: creatorSpaceSource
+      ? importMedia.status === 'ready' && (importMedia.media?.length ?? 1) > 1
+      : jenis === 'carousel',
+  })
+  const targetPlans = platformPlans.filter((plan) => plan.selected)
+  const secondCaptionTargets = targetPlans
+    .filter(needsSecondCaption)
+    .map((plan) => (plan.platform === 'facebook' ? 'komentar Facebook' : 'Threads'))
+    .join(' dan ')
+  const wantsSchedule = accountUsername !== null && !scheduleLater
+  const unlinkedProducts = wantsSchedule
+    ? selectedProducts.filter((product) => !affiliateLinks.get(product.id)).map((product) => product.name)
+    : []
+  const scheduleBlocked = wantsSchedule && (targetPlans.length === 0 || unlinkedProducts.length > 0)
 
   // Required-field map — drives both gating and FieldErrors.
   const filled = {
@@ -386,6 +478,10 @@ export function NewContentSheet({
     setAccountUsername(null)
     setCaptionDraft('')
     setCaptionTouched(false)
+    setSecondCaption('')
+    setExcludedPlatforms(new Set())
+    setScheduleSlot(null)
+    setScheduleLater(false)
     setAttempted(false)
   }
 
@@ -395,8 +491,43 @@ export function NewContentSheet({
     if (!next) { resetForm(); onClose?.() }
   }
 
+  /**
+   * Runs after the Content is safely stored, so nothing here may read as a
+   * failed upload: a clash or an outage leaves a Content that can be scheduled
+   * from the Workspace.
+   */
+  const scheduleSaved = async (contentId: string) => {
+    setTransfer({ label: 'Menjadwalkan ke platform…' })
+    try {
+      const response = await fetch('/api/auto-schedule/schedule-all', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contentId,
+          // Cross-posted platforms are published by Instagram itself.
+          platforms: targetPlans.filter((plan) => !plan.linked).map((plan) => plan.platform),
+          ...(scheduleSlot ? { startScheduledAt: scheduleSlot } : {}),
+        }),
+      })
+      const data = (await response.json()) as {
+        error?: string
+        blockStartAt?: string
+        scheduled?: unknown[]
+        skippedPlatforms?: { platform: RegisterPlatform; reason: string }[]
+      }
+      if (!response.ok || !data.blockStartAt) {
+        toast.error(`Content tersimpan, tapi belum terjadwal: ${data.error ?? 'jadwal ditolak'}. Atur lagi di Workspace.`)
+        return
+      }
+      toast.success(`Content tersimpan dan terjadwal ${scheduleStamp.format(new Date(data.blockStartAt))} WIB`)
+      for (const skipped of data.skippedPlatforms ?? []) toast.warning(`${PLATFORM_LABELS[skipped.platform]} belum terjadwal: ${skipped.reason}`)
+    } catch {
+      toast.warning('Content tersimpan, tapi jadwalnya belum terkonfirmasi. Periksa di Workspace.')
+    }
+  }
+
   const handleSubmit = async () => {
-    if (missingRequired) {
+    if (missingRequired || scheduleBlocked) {
       setAttempted(true)
       return
     }
@@ -416,6 +547,7 @@ export function NewContentSheet({
             ? {
                 accountUsername,
                 caption: effectiveCaption.trim(),
+                ...(secondCaptionTargets && secondCaption.trim() ? { secondCaption: secondCaption.trim() } : {}),
                 preparePublication: true,
               }
             : {}),
@@ -425,9 +557,10 @@ export function NewContentSheet({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
         })
-        const data: { error?: string } = await response.json()
+        const data: { error?: string; contentId?: string } = await response.json()
         if (!response.ok) throw new Error(data.error ?? 'Impor belum terkonfirmasi; periksa sebelum mengulangi')
-        toast.success(
+        if (wantsSchedule && data.contentId) await scheduleSaved(data.contentId)
+        else toast.success(
           accountUsername
             ? `Content tersimpan & langsung Siap Jadwal untuk @${accountUsername}`
             : 'Content tersimpan di library',
@@ -436,7 +569,7 @@ export function NewContentSheet({
         await onCreated?.()
         onClose?.()
       } catch (error) { toast.error(error instanceof Error ? error.message : 'Impor belum terkonfirmasi; periksa sebelum mengulangi') }
-      finally { setSaving(false) }
+      finally { setSaving(false); setTransfer(null) }
       return
     }
     if (!jenis || !picMemberId || creationMethod === null || !creatorId) return
@@ -461,6 +594,7 @@ export function NewContentSheet({
       if (accountUsername) {
         form.append('accountUsername', accountUsername)
         if (effectiveCaption.trim()) form.append('caption', effectiveCaption.trim())
+        if (secondCaptionTargets && secondCaption.trim()) form.append('secondCaption', secondCaption.trim())
       }
 
       // Videos are staged first (a carousel may carry them): presigned parts go
@@ -492,7 +626,7 @@ export function NewContentSheet({
       registrationSent = true
       setTransfer({ label: 'Mengirim berkas ke server…' })
       const res = await postFormWithProgress('/api/contents', form, bytes => setTransfer(bytes ? { label: 'Mengirim berkas ke server…', bytes } : { label: 'Menyimpan media dan mendaftarkan konten…' }))
-      let data: { added?: unknown[]; errors?: string[]; error?: string } | null = null
+      let data: { added?: { id: string }[]; errors?: string[]; error?: string } | null = null
       try {
         data = await res.json()
       } catch {
@@ -506,7 +640,9 @@ export function NewContentSheet({
       }
       registrationOperation.current = null
       registrationVideoKeys.current.clear()
-      toast.success('Content tersimpan')
+      const contentId = data?.added?.[0]?.id
+      if (wantsSchedule && contentId) await scheduleSaved(contentId)
+      else toast.success('Content tersimpan')
       for (const error of data?.errors ?? []) toast.error(error)
       resetForm()
       setOpen(false)
@@ -526,6 +662,36 @@ export function NewContentSheet({
     }
   }
 
+  const closeButton = (
+    <Button
+      variant="outline"
+      className={SETTINGS_ROUND_BUTTON}
+      aria-label="Tutup"
+      disabled={saving}
+      onClick={() => handleOpenChange(false)}
+    >
+      <X />
+    </Button>
+  )
+  const requiredTotal = Object.keys(filled).length
+  const requiredDone = Object.values(filled).filter(Boolean).length
+  const requiredPill = (
+    <span className={SETTINGS_PILL} role="img" aria-label={`${requiredDone} dari ${requiredTotal} data wajib terisi`} title="Data wajib yang sudah terisi">
+      <svg viewBox="0 0 20 20" className="size-5 -rotate-90" fill="none" strokeWidth="2.5" aria-hidden="true">
+        <circle cx="10" cy="10" r="8" className="stroke-foreground/15" />
+        <circle
+          cx="10"
+          cy="10"
+          r="8"
+          pathLength={requiredTotal}
+          strokeDasharray={`${requiredDone} ${requiredTotal}`}
+          className={cn('transition-[stroke-dasharray] duration-300 motion-reduce:transition-none', requiredDone === requiredTotal ? 'stroke-success' : 'stroke-sky-500')}
+        />
+      </svg>
+      <span className="tabular-nums">{requiredDone}/{requiredTotal}</span>
+    </span>
+  )
+
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       {!creatorSpaceSource && <DialogTrigger asChild>
@@ -537,12 +703,14 @@ export function NewContentSheet({
           the jenis is derived from the queue, not chosen. */}
       <DialogContent
         showCloseButton={false}
-        className={`w-fit max-w-none gap-0 border-0 bg-transparent p-0 ring-0 shadow-none ${creatorSpaceSource ? 'motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none' : ''} sm:max-w-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent`}
+        className={`w-[calc(100vw-2rem)] max-h-none max-w-none gap-0 overflow-visible rounded-none border-0 bg-transparent p-0 dark:bg-transparent lg:grid-cols-[auto] max-sm:h-dvh max-sm:w-screen max-sm:rounded-none max-sm:bg-muted max-sm:dark:bg-background lg:w-fit ring-0 shadow-none ${creatorSpaceSource ? 'motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none' : ''} sm:max-w-none [&>button]:hidden [&>[data-slot=dialog-overlay]]:bg-transparent`}
       >
         {/* lg+ left padding reserves the floating strip's footprint INSIDE the
             dialog (w-36 thumb column + mr-5 gap), so [strip | card | form]
             centers as one composition — same value as new-product-dialog. */}
-        <div className="flex max-h-[calc(100dvh-2rem)] flex-col gap-6 overflow-y-auto lg:max-h-[min(calc(100dvh-120px),853px)] lg:flex-row lg:items-stretch lg:overflow-visible lg:pl-[10.25rem]">
+        {/* Below sm the dialog is a full screen: title bar, one scroller, and a
+            submit button that stays in reach (2026-12-25). */}
+        <div className="flex max-h-[calc(100dvh-2rem)] flex-col gap-6 overflow-y-auto scroll-py-24 max-sm:h-dvh max-sm:max-h-none max-sm:gap-0 lg:max-h-[min(calc(100dvh-120px),853px)] lg:flex-row lg:items-stretch lg:overflow-visible lg:pl-[10.25rem]">
           {/* Left: the media queue. Strip anchors to THIS wrapper (right-full =
               the picker card's left edge); below lg it degrades to an inline
               row under the card — see ProductPhotoStrip.
@@ -554,11 +722,16 @@ export function NewContentSheet({
               form beside it) far to the right. The cap equals the picker's own
               lg width (`height × 9/16`, capped at 853px → 480px), so healthy
               layout is unchanged. */}
-          <div className="relative flex w-full max-w-[340px] shrink-0 flex-col items-center gap-3 self-center lg:h-[min(calc(100dvh-120px),853px)] lg:w-auto lg:max-w-[min(calc((100dvh-120px)*9/16),480px)] lg:self-auto">
+          <div className={cn(SETTINGS_TOP_BAR, 'sticky top-0 shrink-0 sm:hidden')}>
+            {closeButton}
+            <p aria-hidden="true" className="min-w-0 flex-1 truncate text-base font-medium">Register Content</p>
+            {requiredPill}
+          </div>
+          <div className="relative flex w-full max-w-[340px] shrink-0 flex-col items-center gap-3 self-center max-sm:max-w-none max-sm:gap-0 max-sm:px-4 max-sm:pt-1 lg:h-[min(calc(100dvh-120px),853px)] lg:w-auto lg:max-w-[min(calc((100dvh-120px)*9/16),480px)] lg:self-auto">
             {creatorSpaceSource ? <>
-              <div data-slot="import-media-preview" className="relative aspect-[9/16] h-auto w-full max-w-[340px] shrink-0 self-center overflow-hidden rounded-[38px] bg-black dark:bg-white lg:h-[min(calc(100dvh-120px),853px)] lg:w-auto lg:max-w-none lg:self-auto">
+              <div data-slot="import-media-preview" className="relative aspect-[9/16] h-auto w-full max-w-[340px] shrink-0 self-center overflow-hidden rounded-[38px] bg-black max-sm:aspect-auto max-sm:h-[38dvh] max-sm:max-w-none max-sm:rounded-[1.625rem] dark:bg-muted lg:h-[min(calc(100dvh-120px),853px)] lg:w-auto lg:max-w-none lg:self-auto">
                 {importMedia.status === 'ready' ? importMedia.media?.length ? <div className="absolute inset-x-0 top-0 bottom-24"><CreatorSpaceMediaPreview media={importMedia.media} title="Preview carousel untuk Library" /></div> : <StagedMediaPreview src={importMedia.previewUrl} kind={importMedia.kind} onVideoPreviewFrame={(src, time) => setVideoPreviewTimes(before => before[src] === time ? before : { ...before, [src]: time })} /> : driveFolderId(creatorSpaceSource.driveUrl) ? <p className="p-4 text-sm text-muted-foreground">Carousel tersimpan pada versi kiriman. Siapkan media untuk membuka preview Library.</p> : <DrivePreview title="Preview kiriman untuk library" src={drivePreviewUrl(creatorSpaceSource.driveUrl)} sourceUrl={creatorSpaceSource.driveUrl} />}
-              <div className="absolute inset-x-0 bottom-0 flex flex-col gap-2 bg-background/90 p-4 backdrop-blur-md" aria-live="polite">
+              <div className={cn('absolute inset-x-0 bottom-0 flex flex-col gap-2 bg-background/90 p-4 backdrop-blur-md', importMedia.status === 'ready' && !importError && 'max-sm:hidden')} aria-live="polite">
                 {importError && <p className="text-sm text-destructive">{importError}</p>}
                 {checkingImport || uploadingImport || importMedia.status === 'importing' ? importError ? null : <OperationProgress label={importMedia.status === 'importing' && importMedia.progress ? IMPORT_PROGRESS_LABELS[importMedia.progress.stage] : checkingImport ? 'Memeriksa status upload…' : 'Menyiapkan impor media…'} bytes={importMedia.status === 'importing' && importMedia.progress?.stage === 'downloading' && importMedia.progress.loadedBytes !== undefined ? { loadedBytes: importMedia.progress.loadedBytes, totalBytes: importMedia.progress.totalBytes } : undefined} /> : importMedia.status === 'ready' ? <p className="text-sm text-muted-foreground">Upload selesai — lengkapi Register Content.</p> : importMedia.status === 'completed' ? <p className="text-sm text-muted-foreground">Content sudah tersimpan di Library.</p> : importMedia.status === 'unknown' || importMedia.status === 'stale' ? <p className="text-sm text-muted-foreground">{importMedia.error ?? 'Upload perlu diperiksa sebelum dilanjutkan.'}</p> : <Button onClick={() => void startImport()} disabled={uploadingImport || checkingImport || Boolean(importError)}>{importMedia.status === 'failed' ? 'Coba Upload Lagi' : 'Mulai Upload'}</Button>}
                 {importMedia.status === 'failed' && <p className="text-sm text-destructive">{importMedia.error}</p>}
@@ -566,13 +739,13 @@ export function NewContentSheet({
                 {importError && <p className="text-sm text-muted-foreground">Periksa status sebelum mengulangi upload.</p>}
               </div>
               </div>
-              {!(importMedia.status === 'ready' && importMedia.media?.length) && <ProductPhotoStrip
+              {!(importMedia.status === 'ready' && importMedia.media?.length) && <div className="contents max-sm:hidden"><ProductPhotoStrip
                 items={importMedia.status === 'ready' ? [{ url: importMedia.previewUrl, kind: importMedia.kind }] : []}
                 videoPreviewTimes={videoPreviewTimes}
                 selectedIndex={0}
                 onSelect={() => {}}
                 onReorder={() => {}}
-              />}
+              /></div>}
             </> : <>
             <ProductPhotoPicker
               previewUrl={queue[previewIndex]?.url ?? null}
@@ -582,18 +755,21 @@ export function NewContentSheet({
               onPickFiles={handlePickFiles}
               invalid={attempted && !filled.media}
               label="foto atau video"
+              className="max-sm:aspect-auto max-sm:h-[38dvh] max-sm:max-w-none max-sm:rounded-[1.625rem] dark:bg-muted dark:[&_button]:text-white dark:[&_label]:text-white"
               multiple
               fileCount={queue.length}
               progress={videoProgress}
               onDelete={queue.length > 0 ? deletePreviewed : undefined}
             />
-            <ProductPhotoStrip
-              items={queue}
-              videoPreviewTimes={videoPreviewTimes}
-              selectedIndex={previewIndex}
-              onSelect={setPreviewIndex}
-              onReorder={reorderQueue}
-            />
+            <div className={cn('contents', queue.length < 2 && 'max-sm:hidden')}>
+              <ProductPhotoStrip
+                items={queue}
+                videoPreviewTimes={videoPreviewTimes}
+                selectedIndex={previewIndex}
+                onSelect={setPreviewIndex}
+                onReorder={reorderQueue}
+              />
+            </div>
             </>}
           </div>
 
@@ -604,42 +780,34 @@ export function NewContentSheet({
               the same reasoning as new-product-dialog.tsx: 448px was too wide
               (wider than the photo it sits beside), 384px too narrow, and
               416px is the midpoint that keeps every placeholder readable. */}
-          <div className="flex min-w-0 shrink-0 flex-col self-center overflow-hidden rounded-xl bg-popover text-popover-foreground ring-1 ring-foreground/10 shadow-lg sm:w-[26rem] lg:self-stretch">
-            <div className="flex items-start justify-between gap-3 border-b p-6 pb-4">
-              <div className="min-w-0">
-                <DialogTitle className="text-lg">Register Content</DialogTitle>
-                {/* No description: it listed the fields in order, which the
-                    form below already shows, and named the auto-derived jenis
-                    before the operator has chosen a file. The primitive stays,
-                    empty, so its aria wiring is intact (2026-09-24). */}
-                <DialogDescription className="sr-only">
-                  {creatorSpaceSource ? 'Mulai upload media dari preview, lalu lengkapi dan simpan Register Content.' : 'Isi data content, lalu unggah foto atau video.'}
-                </DialogDescription>
-              </div>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Tutup"
-                className="mt-0.5 shrink-0 text-muted-foreground hover:text-foreground"
-                disabled={saving}
-                onClick={() => handleOpenChange(false)}
-              >
-                ✕
-              </Button>
+          <div className="flex w-full min-w-0 shrink-0 flex-col self-center overflow-clip rounded-[2rem] bg-muted text-popover-foreground dark:bg-background ring-1 ring-foreground/10 shadow-lg max-sm:grow max-sm:overflow-visible max-sm:rounded-none max-sm:shadow-none max-sm:ring-0 sm:w-[26rem] lg:self-stretch">
+            {/* One scroller for bar, form and submit: both bars float over the
+                rows as they pass underneath (2026-12-25). */}
+            <div className="flex min-h-0 flex-1 scroll-py-24 flex-col lg:overflow-y-auto">
+            <div className={cn(SETTINGS_TOP_BAR, 'sticky top-0 shrink-0 max-sm:static max-sm:p-0 max-sm:before:hidden')}>
+              <span className="contents max-sm:hidden">{closeButton}</span>
+              <DialogTitle className="min-w-0 flex-1 truncate text-base max-sm:sr-only">Register Content</DialogTitle>
+              {/* No visible description: it only listed the fields the form
+                  already shows. Kept for its aria wiring (2026-09-24). */}
+              <DialogDescription className="sr-only">
+                {creatorSpaceSource ? 'Mulai upload media dari preview, lalu lengkapi dan simpan Register Content.' : 'Isi data content, lalu unggah foto atau video.'}
+              </DialogDescription>
+              <span className="contents max-sm:hidden">{requiredPill}</span>
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto p-6">
-              <FieldGroup>
+            <div className="px-4 pt-1 max-sm:pt-5">
+              <FieldGroup className="settings-plain gap-6">
+                <FieldGroup className={SETTINGS_CARD}>
                 {/* ID Content first: readonly preview whose letter follows the
                     DERIVED jenis (S/C/R), so the user sees the format the
                     upload will produce — it is never chosen explicitly. The
                     real number is assigned server-side on submit. */}
-                <Field>
-                  <FieldLabel htmlFor="new-content-code">ID Content</FieldLabel>
+                <Field orientation="horizontal" className={SETTINGS_ROW}>
+                  <FieldLabel htmlFor="new-content-code" className={SETTINGS_LABEL}>ID Content</FieldLabel>
                   <Input
                     id="new-content-code"
-                    value={creatorSpaceSource ? 'Ditentukan setelah media divalidasi' : formatContentCode(nextNumber, jenis ?? 'single_photo')}
+                    value={creatorSpaceSource ? 'Otomatis' : formatContentCode(nextNumber, jenis ?? 'single_photo')}
                     readOnly
-                    className="bg-muted font-mono"
+                    className="h-13 rounded-none border-0 bg-transparent p-0 text-right text-base text-muted-foreground shadow-none focus-visible:ring-0 sm:text-[15px] dark:bg-transparent"
                   />
                 </Field>
 
@@ -648,19 +816,23 @@ export function NewContentSheet({
                     assignment metadata). Required by the API, but the button
                     stays enabled: submit sets `attempted` and the FieldError
                     below appears, per the repo's validation convention. */}
-                <Field data-invalid={(attempted && !filled.creationMethod) || undefined}>
-                  <FieldLabel>Metode Creation</FieldLabel>
+                <Field orientation="horizontal" className={SETTINGS_ROW} data-invalid={(attempted && !filled.creationMethod) || undefined}>
+                  <FieldContent className="flex-none gap-0">
+                    <FieldLabel className={SETTINGS_LABEL}>Metode Creation</FieldLabel>
+                    {attempted && !filled.creationMethod && <FieldError className="text-xs">Wajib dipilih.</FieldError>}
+                  </FieldContent>
                   <Select
                     value={creationMethod ?? undefined}
                     onValueChange={(v) => setCreationMethod(v as CreationMethod)}
                   >
                     <SelectTrigger
+                      aria-label="Metode Creation"
                       aria-invalid={attempted && !filled.creationMethod}
-                      className="w-full"
+                      className={SETTINGS_TRIGGER}
                     >
-                      <SelectValue placeholder="Pilih metode creation" />
+                      <SelectValue placeholder="Pilih" />
                     </SelectTrigger>
-                    <SelectContent>
+                    <SelectContent align="end">
                       {CREATION_METHODS.map((m) => (
                         <SelectItem key={m} value={m}>
                           {CREATION_METHOD_LABELS[m]}
@@ -668,19 +840,27 @@ export function NewContentSheet({
                       ))}
                     </SelectContent>
                   </Select>
-                  {attempted && !filled.creationMethod && (
-                    <FieldError>Metode creation wajib dipilih.</FieldError>
-                  )}
                 </Field>
 
-                <Field data-invalid={attempted && !filled.creator}><FieldLabel htmlFor="content-creator">Creator</FieldLabel>{creatorSpaceSource ? <Input id="content-creator" value={creatorSpaceSource.creatorName} readOnly /> : <CreatorPicker id="content-creator" value={creatorId} onChange={setCreatorId} disabled={saving} invalid={attempted && !filled.creator} />}{attempted && !filled.creator && <FieldError>Creator wajib dipilih.</FieldError>}</Field>
-                <Field data-invalid={(attempted && !filled.pic) || undefined}>
-                  <FieldLabel>PIC</FieldLabel>
+                <Field orientation="horizontal" className={SETTINGS_ROW} data-invalid={(attempted && !filled.creator) || undefined}>
+                  <FieldContent className="flex-none gap-0">
+                    <FieldLabel htmlFor="content-creator" className={SETTINGS_LABEL}>Creator</FieldLabel>
+                    {attempted && !filled.creator && <FieldError className="text-xs">Wajib dipilih.</FieldError>}
+                  </FieldContent>
+                  {creatorSpaceSource
+                    ? <span id="content-creator" className={SETTINGS_VALUE}>{creatorSpaceSource.creatorName}</span>
+                    : <CreatorPicker id="content-creator" row value={creatorId} onChange={setCreatorId} disabled={saving} invalid={attempted && !filled.creator} />}
+                </Field>
+                <Field orientation="horizontal" className={SETTINGS_ROW} data-invalid={(attempted && !filled.pic) || undefined}>
+                  <FieldContent className="flex-none gap-0">
+                    <FieldLabel className={SETTINGS_LABEL}>PIC</FieldLabel>
+                    {attempted && !filled.pic && <FieldError className="text-xs">Wajib dipilih.</FieldError>}
+                  </FieldContent>
                   <Select value={picMemberId ?? undefined} onValueChange={setPicMemberId}>
-                    <SelectTrigger aria-invalid={attempted && !filled.pic} className="w-full">
-                      <SelectValue placeholder="Pilih PIC" />
+                    <SelectTrigger aria-label="PIC" aria-invalid={attempted && !filled.pic} className={SETTINGS_TRIGGER}>
+                      <SelectValue placeholder="Pilih" />
                     </SelectTrigger>
-                    <SelectContent>
+                    <SelectContent align="end">
                       {picMembers.map((m) => (
                         <SelectItem key={m.id} value={m.id}>
                           {m.name}
@@ -688,37 +868,41 @@ export function NewContentSheet({
                       ))}
                     </SelectContent>
                   </Select>
-                  {attempted && !filled.pic && <FieldError>PIC wajib dipilih.</FieldError>}
                 </Field>
 
                 {/* Tag (2026-10-07): optional, and deliberately last of the
                     three small controls — Metode and PIC are required picks,
                     this one is a free-form label. Sitting after them keeps the
                     required fields in one uninterrupted run. */}
-                <Field>
-                  <FieldLabel htmlFor="content-tags">Tag</FieldLabel>
+                <Field orientation="horizontal" className={SETTINGS_ROW}>
+                  <FieldLabel htmlFor="content-tags" className={SETTINGS_LABEL}>Tag</FieldLabel>
                   <ContentTagPicker
                     id="content-tags"
+                    row
                     value={tags}
                     onChange={setTags}
                     suggestions={tagSuggestions}
                     disabled={saving}
                   />
                 </Field>
+                </FieldGroup>
 
                 {/* Featured products — shared by every jenis (ADR-0008), last
                     field before submit. Table order matters: row 1 is the
                     primary ({link}). */}
-                <Field data-invalid={(attempted && !filled.products) || undefined}>
-                  <FieldLabel>Produk</FieldLabel>
+                <Field data-invalid={(attempted && (!filled.products || unlinkedProducts.length > 0)) || undefined}>
+                  <FieldLabel className={SETTINGS_HEADING}>Produk</FieldLabel>
+                  <div className={SETTINGS_CARD}>
                   <ContentProductsTable
+                    list
                     products={creatorSpaceSource ? products.filter((product) => product.brand.trim().toLowerCase() === creatorSpaceSource.brand.trim().toLowerCase()) : products}
                     selected={selectedProducts}
                     onChange={setSelectedProducts}
                     showEmptyHint={false}
                   />
+                  </div>
                   {products.length === 0 && (
-                    <p className="text-xs text-muted-foreground">
+                    <p className={SETTINGS_HINT}>
                       Belum ada produk terdaftar.{' '}
                       <Link href="/brand-product" className="text-primary underline-offset-2 hover:underline">
                         Register produk dulu
@@ -727,14 +911,21 @@ export function NewContentSheet({
                     </p>
                   )}
                   {attempted && !filled.products && (
-                    <FieldError>Pilih minimal satu produk lewat “Tambah produk”.</FieldError>
+                    <FieldError className="px-5">Pilih minimal satu produk lewat “Tambah produk”.</FieldError>
+                  )}
+                  {attempted && unlinkedProducts.length > 0 && (
+                    <FieldError className="px-5">
+                      Belum ada link affiliate Shopee untuk {unlinkedProducts.join(', ')}. Tambahkan di Brand Product, atau pilih Simpan tanpa jadwal.
+                    </FieldError>
                   )}
                 </Field>
 
                 {/* Fast-track publication setup (optional): pick Akun Konten + auto caption so the new Content enters Weekly Planner as ready immediately. */}
                 <Field>
-                  <FieldLabel htmlFor="register-content-account">
-                    Akun Konten (Opsional · Langsung Siap Jadwal)
+                  <FieldGroup className={SETTINGS_CARD}>
+                  <Field orientation="horizontal" className={SETTINGS_ROW}>
+                  <FieldLabel htmlFor="register-content-account" className={SETTINGS_LABEL}>
+                    Akun Konten
                   </FieldLabel>
                   <Select
                     value={accountUsername ?? '__none__'}
@@ -745,18 +936,20 @@ export function NewContentSheet({
                         setCaptionDraft('')
                         setCaptionTouched(false)
                       }
+                      setExcludedPlatforms(new Set())
+                      setScheduleSlot(null)
                     }}
                     disabled={saving || accountOptions === null}
                   >
-                    <SelectTrigger id="register-content-account" className="w-full">
+                    <SelectTrigger id="register-content-account" className={SETTINGS_TRIGGER}>
                       <SelectValue
                         placeholder={
-                          accountOptions === null ? 'Memuat akun…' : 'Pilih nanti di Workspace'
+                          accountOptions === null ? 'Memuat akun…' : 'Pilih nanti'
                         }
                       />
                     </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="__none__">Pilih nanti di Workspace</SelectItem>
+                    <SelectContent align="end">
+                      <SelectItem value="__none__">Pilih nanti</SelectItem>
                       {(accountOptions ?? []).map((option) => (
                         <SelectItem key={option.id} value={option.username}>
                           {option.slot
@@ -766,17 +959,35 @@ export function NewContentSheet({
                       ))}
                     </SelectContent>
                   </Select>
-                  <p className="text-xs text-muted-foreground">
-                    {accountUsername
-                      ? 'Begitu disimpan, Content otomatis siap masuk Auto-Fill Seminggu di Planner Mingguan.'
-                      : 'Biarkan kosong bila ingin menentukan akun dan caption nanti di Workspace.'}
-                  </p>
+                  </Field>
+                  </FieldGroup>
+                  {!accountUsername && (
+                    <p className={SETTINGS_HINT}>
+                      Biarkan kosong bila ingin menentukan akun dan jadwal nanti di Workspace.
+                    </p>
+                  )}
                 </Field>
 
                 {accountUsername && (
+                  <RegisterPlatformsField
+                    plans={platformPlans}
+                    disabled={saving}
+                    invalid={attempted && !scheduleLater && targetPlans.length === 0}
+                    onToggle={(platform, on) =>
+                      setExcludedPlatforms((before) => {
+                        const next = new Set(before)
+                        if (on) next.delete(platform)
+                        else next.add(platform)
+                        return next
+                      })
+                    }
+                  />
+                )}
+
+                {accountUsername && (
                   <Field>
-                    <div className="flex items-center justify-between gap-2">
-                      <FieldLabel htmlFor="register-content-caption">Caption Publikasi</FieldLabel>
+                    <div className="flex items-center justify-between gap-2 pr-3">
+                      <FieldLabel htmlFor="register-content-caption" className={SETTINGS_HEADING}>Caption Publikasi</FieldLabel>
                       {captionTouched && (
                         <Button
                           type="button"
@@ -795,6 +1006,7 @@ export function NewContentSheet({
                     <Textarea
                       id="register-content-caption"
                       rows={3}
+                      className={cn(SETTINGS_TEXTAREA, 'min-h-24 rounded-[1.625rem] border bg-card dark:bg-muted/70')}
                       value={effectiveCaption}
                       onChange={(event) => {
                         setCaptionTouched(true)
@@ -806,17 +1018,40 @@ export function NewContentSheet({
                   </Field>
                 )}
 
+                {accountUsername && secondCaptionTargets && (
+                  <RegisterSecondCaptionField
+                    value={secondCaption}
+                    onChange={setSecondCaption}
+                    links={selectedProducts.map((product) => ({ id: product.id, name: product.name, link: affiliateLinks.get(product.id) ?? null }))}
+                    targets={secondCaptionTargets}
+                    disabled={saving}
+                  />
+                )}
+
+                {accountUsername && (
+                  <RegisterScheduleField
+                    account={accountUsername}
+                    accountLabel={selectedAccount?.displayLabel ?? accountUsername}
+                    slot={scheduleSlot}
+                    onSlotChange={setScheduleSlot}
+                    later={scheduleLater}
+                    onLaterChange={setScheduleLater}
+                    disabled={saving}
+                  />
+                )}
+
                 {attempted && !filled.media && (
-                  <FieldError>{creatorSpaceSource ? 'Klik Mulai Upload dan tunggu upload selesai sebelum Simpan Register.' : 'Unggah minimal satu foto atau video.'}</FieldError>
+                  <FieldError className="px-5">{creatorSpaceSource ? 'Klik Mulai Upload dan tunggu upload selesai sebelum Simpan Register.' : 'Unggah minimal satu foto atau video.'}</FieldError>
                 )}
               </FieldGroup>
             </div>
-            <DialogFooter className="flex-col sm:flex-col border-t p-6 pt-4">
-              {saving && <OperationProgress label={creatorSpaceSource ? 'Mendaftarkan konten ke Library…' : transfer?.label ?? 'Menyiapkan upload…'} bytes={transfer?.bytes} />}
-              <Button onClick={handleSubmit} disabled={saving || uploadingImport || (creatorSpaceSource !== undefined && importMedia.status === 'importing')}>
-                {saving ? (creatorSpaceSource ? 'Menambahkan…' : 'Mengunggah...') : creatorSpaceSource ? 'Simpan Register' : 'Upload'}
+            <DialogFooter className={cn(SETTINGS_BOTTOM_BAR, 'max-sm:pb-[max(1rem,env(safe-area-inset-bottom))]')}>
+              {saving && <div className="rounded-3xl border border-foreground/10 bg-card/70 px-5 py-3 backdrop-blur-xl"><OperationProgress label={transfer?.label ?? (creatorSpaceSource ? 'Mendaftarkan konten ke Library…' : 'Menyiapkan upload…')} bytes={transfer?.bytes} /></div>}
+              <Button className="h-12 rounded-full shadow-lg hover:bg-primary hover:brightness-90 disabled:opacity-100 disabled:brightness-75 text-base sm:text-[15px]" onClick={handleSubmit} disabled={saving || uploadingImport || (creatorSpaceSource !== undefined && importMedia.status === 'importing')}>
+                {saving ? (creatorSpaceSource ? 'Menambahkan…' : 'Mengunggah...') : wantsSchedule ? targetPlans.length ? `Simpan & Jadwalkan ${targetPlans.length} Platform` : 'Simpan & Jadwalkan' : creatorSpaceSource ? 'Simpan Register' : 'Upload'}
               </Button>
             </DialogFooter>
+            </div>
           </div>
         </div>
       </DialogContent>

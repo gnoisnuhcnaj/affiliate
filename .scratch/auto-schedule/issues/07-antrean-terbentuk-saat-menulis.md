@@ -7,7 +7,7 @@ halaman, sehingga antrean kosong berarti benar-benar tidak ada pekerjaan.
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved (2026-12-24)
 
 - [ ] Satu fungsi baru di `lib/` membentuk antrean untuk satu Content, dipanggil dari ketiga
       titik penulisan Unggahan yang relevan: pembuatan Content, pembuatan Unggahan untuk
@@ -24,3 +24,7 @@ halaman, sehingga antrean kosong berarti benar-benar tidak ada pekerjaan.
 - [ ] Antrean yang dihasilkan pembuatan Content dapat dilihat di halaman tanpa tindakan
       tambahan
 - [ ] `pnpm test` hijau
+
+## Comments
+
+- 2026-12-24: `buildQueueForContent` dipanggil dari pembuatan Content, Uploaded, dan backfill TikTok (ADR-0023); tombol "Bangun Ulang Antrean" sudah tidak ada. Dicocokkan dengan kode; kriteria di atas tidak diuji ulang satu per satu.

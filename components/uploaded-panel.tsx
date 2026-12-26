@@ -6,6 +6,7 @@ import { format } from 'date-fns'
 import { id as localeId } from 'date-fns/locale'
 import {
   CalendarDays,
+  ChartNoAxesColumn,
   Copy,
   DollarSign,
   History,
@@ -14,6 +15,7 @@ import {
   Plus,
   RefreshCw,
   Smartphone,
+  Table as TableIcon,
   Trash2,
   TriangleAlert,
 } from 'lucide-react'
@@ -86,6 +88,7 @@ import { MetricsHistoryDialog } from './metrics-history-dialog'
 import { TruncatedCell, useIsClipped } from './truncated-cell'
 import { ProductListTip } from './product-list-tip'
 import { TikTokCartScheduleSheet } from './tiktok-cart-schedule-sheet'
+import { UploadedPerformance } from './uploaded-performance'
 import { UPLOADED_API } from '@/lib/api-paths'
 import {
   UploadedFormDialog,
@@ -324,6 +327,7 @@ export function UploadedPanel({ initialCartIncomplete = false }: { initialCartIn
   const [deviceFilter, setDeviceFilter] = useState('all')
   const [range, setRange] = useState<DateRange | undefined>(undefined)
   const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('desc')
+  const [view, setView] = useState<'table' | 'performance'>('table')
 
   const load = useCallback(async () => {
     if (!canViewUploaded) {
@@ -1138,6 +1142,30 @@ export function UploadedPanel({ initialCartIncomplete = false }: { initialCartIn
         <div className="flex w-full items-center gap-1.5 md:w-auto">
           <h2 className="shrink-0 text-2xl font-semibold tracking-tight"><MobileNavigationTitle>Uploaded</MobileNavigationTitle></h2>
         </div>
+        {/* The same pill tabs /content uses for its views. */}
+        <div role="tablist" aria-label="Tampilan Uploaded" className="flex items-center gap-1.5">
+          {([
+            ['table', 'Tabel', TableIcon],
+            ['performance', 'Performa', ChartNoAxesColumn],
+          ] as const).map(([value, label, Icon]) => (
+            <Button
+              key={value}
+              type="button"
+              role="tab"
+              aria-selected={view === value}
+              size="sm"
+              variant={view === value ? 'default' : 'outline'}
+              className="h-8 rounded-full px-3 text-xs font-medium"
+              onClick={() => {
+                setView(value)
+                setRowSelection({})
+              }}
+            >
+              <Icon className="size-3.5" aria-hidden="true" />
+              {label}
+            </Button>
+          ))}
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           <Select value={platformFilter} onValueChange={(value) => { if (cartIncompleteFilter) setCartIncompleteFilter(false); setPlatformFilter(value) }}>
             <SelectTrigger className="w-[170px]">
@@ -1212,7 +1240,7 @@ export function UploadedPanel({ initialCartIncomplete = false }: { initialCartIn
               />
             </PopoverContent>
           </Popover>
-          <Select value={sortOrder} onValueChange={(v) => setSortOrder(v as 'desc' | 'asc')}>
+          {view === 'table' && <Select value={sortOrder} onValueChange={(v) => setSortOrder(v as 'desc' | 'asc')}>
             <SelectTrigger className="w-[150px]">
               <SelectValue />
             </SelectTrigger>
@@ -1220,7 +1248,7 @@ export function UploadedPanel({ initialCartIncomplete = false }: { initialCartIn
               <SelectItem value="desc">Terbaru dulu</SelectItem>
               <SelectItem value="asc">Terlama dulu</SelectItem>
             </SelectContent>
-          </Select>
+          </Select>}
           {cartIncompleteFilter && (
             <div className="flex items-center gap-1">
               <Badge variant="warning-light">Keranjang TikTok belum lengkap</Badge>
@@ -1305,7 +1333,10 @@ export function UploadedPanel({ initialCartIncomplete = false }: { initialCartIn
         <p className="text-sm text-muted-foreground">Tidak ada unggahan yang cocok dengan filter.</p>
       )}
 
-      {filtered.length > 0 && (
+      {filtered.length > 0 && view === 'performance' && (
+        <UploadedPerformance rows={filtered} onOpenHistory={setHistoryTarget} />
+      )}
+      {filtered.length > 0 && view === 'table' && (
         <DataGrid
           table={table}
           recordCount={sorted.length}

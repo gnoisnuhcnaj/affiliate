@@ -72,6 +72,7 @@ Indeks seluruh keputusan arsitektur **Affiliate LivouGroup** (`ADR-0001` sampai 
 | [ADR-0065](0065-carousel-folder-drive-dengan-snapshot-media.md) | Carousel folder Drive dengan snapshot media | Diterima (kompatibilitas historis; form baru ADR-0066) |
 | [ADR-0066](0066-format-pills-dan-link-per-slide-creator.md) | Format pills dan link per slide Creator | Diterima |
 | [ADR-0092](0092-lampiran-foto-dan-video-galeri-di-diskusi-creator-space.md) | Lampiran foto dan video galeri di diskusi Creator Space ke object storage privat | Diterima |
+| [ADR-0093](0093-upload-hp-gagal-sebelum-terbit-bila-tidak-lengkap.md) | Upload HP berhenti sebelum terbit bila akun, media, atau keranjang tidak pasti | Diterima |
 
 ## 5. Registry Akun, Tim, Autentikasi, & IAM
 
@@ -118,6 +119,9 @@ Indeks seluruh keputusan arsitektur **Affiliate LivouGroup** (`ADR-0001` sampai 
 | [ADR-0087](0087-kartu-perangkat-hp-ikatan-akun-per-platform-dan-sinkronisasi-kesehatan-akun.md) | Kartu Perangkat HP, Ikatan Akun Spesifik per Platform, & Sinkronisasi Kesehatan Akun Hibrida | Diterima |
 | [ADR-0088](0088-opsi-durasi-sesi-oauth-agent-hingga-tanpa-batas-waktu.md) | Opsi Durasi Sesi OAuth Agent hingga Tanpa Batas Waktu (`24 jam`–`90 hari` & `Tidak kedaluwarsa`) | Diterima |
 | [ADR-0089](0089-kalibrasi-selector-dinamis-tanpa-redeploy-via-mobile-mcp.md) | Kalibrasi Selector Dinamis Tanpa Redeploy via Remote Mobile MCP & Self-Healing ADB | Diterima |
+| [ADR-0097](0097-alur-hp-hasil-kalibrasi-agent.md) | Alur HP diajarkan agent sekali, lalu dijalankan web sendiri (dimulai dari baca performa Shopee) | Diterima |
+| [ADR-0098](0098-alur-upload-hasil-kalibrasi-agent.md) | Alur upload HP diajarkan agent, tombol Posting tetap milik aplikasi | Diterima |
+| [ADR-0100](0100-menghubungkan-pc-dan-hp-tanpa-langkah-teknis.md) | Menghubungkan PC dan HP tanpa langkah teknis: persetujuan di browser, panduan HP yang mengecek sendiri, satu aplikasi lengkap | Diterima |
 | [ADR-0090](0090-snapshot-gambar-frame-diskusi-ke-object-storage.md) | Snapshot Gambar Dasar Lampiran Frame Diskusi ke Object Storage | Diterima |
 
 ## 7. Infrastruktur & Lingkungan
@@ -128,3 +132,7 @@ Indeks seluruh keputusan arsitektur **Affiliate LivouGroup** (`ADR-0001` sampai 
 | [ADR-0015](0015-deploy-docker-compose-di-openship.md) | Deploy memakai Docker Compose di openship | Digantikan oleh ADR-0016 |
 | [ADR-0016](0016-database-supabase-hanya-postgres.md) | Database produksi: Supabase (hanya Postgres-nya) | Diterima |
 | [ADR-0091](0091-version-skew-protection-dan-auto-update-rilis-client.md) | Version skew protection Next.js (`deploymentId`) dan pembaruan rilis client otomatis yang aman | Diterima |
+| [ADR-0094](0094-register-content-menjadwalkan-sekaligus.md) | Register Content menyimpan sekaligus menjadwalkan, dan jalur link per platform | Diterima |
+| [ADR-0095](0095-gaya-panel-kartu-ios-di-primitif-ui.md) | Gaya panel kartu iOS ditaruh di primitif UI | Diterima |
+| [ADR-0096](0096-isi-tab-overview-workspace.md) | Isi tab Overview di Workspace: perlu dikerjakan, platform, dan performa | Diterima |
+| [ADR-0099](0099-performa-dibanding-umur-yang-sama.md) | Performa konten dibandingkan di umur yang sama, per akun | Diterima |

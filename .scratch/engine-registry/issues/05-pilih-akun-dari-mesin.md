@@ -9,7 +9,7 @@ memvalidasi mapping yang sudah ada. Kemampuan untuk memilih sudah ada; yang belu
 
 **Blocked by:** 03, 04
 
-**Status:** todo
+**Status:** superseded (2026-12-24) — ADR-0035/0036, nama jadi automate-tools
 
 - [ ] `listEngineAccounts` mengembalikan union terdisriminated; `engine_error` **tidak punya field
       berbentuk akun sama sekali**, sehingga secara fisik tidak bisa dirender sebagai daftar kosong
@@ -33,3 +33,7 @@ Input `integrationId` dihapus, jadi **tidak ada lagi cara menyambungkan Akun yan
 tidak terdaftar**. Kalau ini menggigit, perbaikannya satu flag — checkbox "tampilkan semua akun
 mesin" yang meminta ulang tanpa filter platform — **bukan** kembali ke teks bebas. Teks bebas
 itulah yang memungkinkan id platform-salah ditempel di tempat pertama.
+
+## Comments
+
+- 2026-12-24: pemilihan akun/kanal dari aplikasi (ADR-0036, 0038, 0040). Dicocokkan dengan kode; kriteria di atas tidak diuji ulang satu per satu.

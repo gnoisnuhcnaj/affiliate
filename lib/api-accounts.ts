@@ -1,10 +1,12 @@
 import { NextResponse } from 'next/server'
-import { and, desc, eq, ilike, inArray, isNull, ne } from 'drizzle-orm'
+import { and, desc, eq, ilike, inArray, isNull, ne, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
-import { accountHistory, accounts, activityLog, teamMembers } from '@/db/schema'
+import { accountHistory, accounts, activityLog, contents, teamMembers } from '@/db/schema'
+import { moveIdentityCrossPostPrefs } from './account-crosspost-prefs'
 import { logActivity } from './activity-log'
 import { pruneOrphanQueueRows } from './api-auto-schedule'
+import { accountIdentityKey } from './auto-schedule'
 import { decryptSecret, encryptSecret } from './crypto'
 import { memberNameMap, picDisplayName } from './pic'
 import { listBufferConnections } from './buffer-connections'
@@ -457,6 +459,29 @@ async function getRow(db: DbConnection, id: string): Promise<typeof accounts.$in
 }
 
 /**
+ * Content stores its Akun as an identity key, not an id. When the LAST active
+ * Akun holding `previous` moves to `next`, carry that Content (and its
+ * cross-post preference) along; otherwise it would match no Akun at all and
+ * the next queue rebuild would drop its rows. While a sibling platform still
+ * holds `previous`, nothing moves: that name is still valid.
+ */
+async function followIdentityChange(tx: DbConnection, previous: string, next: string): Promise<void> {
+  if (!previous || !next || previous === next) return
+  // Serialize so two siblings edited at once cannot each see the other as remaining.
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext('account-identity-change'))`)
+  const active = await tx
+    .select({ username: accounts.username, groupName: accounts.groupName })
+    .from(accounts)
+    .where(isNull(accounts.archivedAt))
+  if (active.some((account) => accountIdentityKey(account) === previous)) return
+  await tx
+    .update(contents)
+    .set({ accountUsername: next })
+    .where(sql`lower(ltrim(trim(${contents.accountUsername}), '@')) = ${previous}`)
+  await moveIdentityCrossPostPrefs(tx, previous, next)
+}
+
+/**
  * Update editable fields. Server-side diff against the current row: exactly
  * one history row per REAL change (identical values write nothing).
  * Returns 'ok' | 'not_found' | 'duplicate'.
@@ -620,6 +645,9 @@ export async function updateAccount(
       }
       if (historyRows.length > 0) {
         await tx.insert(accountHistory).values(historyRows)
+      }
+      if (!row.archivedAt) {
+        await followIdentityChange(tx as DbConnection, accountIdentityKey(row), accountIdentityKey({ ...row, ...patch }))
       }
     })
   }

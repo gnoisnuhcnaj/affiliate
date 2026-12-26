@@ -12,7 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
@@ -22,6 +22,7 @@ import { useCurrentUser } from '@/hooks/use-current-user'
 import { hasPagePermission } from '@/lib/pages'
 import type { AccountView } from '@/lib/api-accounts'
 import { ACCOUNTS_API } from '@/lib/api-paths'
+import { SETTINGS_BLOCK } from '@/lib/settings-list-styles'
 import { cn } from '@/lib/utils'
 import { PlatformLogoMark } from './accounts-shared-ui'
 
@@ -75,6 +76,10 @@ function isCreateRowTouched(row: CreateRowDraft): boolean {
  * password — all required). Persona/PIC/status are completed later through
  * Edit, so they only render in edit mode.
  */
+/** Borderless cell of the create table; the card draws the lines. */
+const CREATE_INPUT =
+  'h-11 rounded-none border-0 bg-transparent px-0 text-base shadow-none focus-visible:ring-0 sm:text-[15px] dark:bg-transparent'
+
 export function AccountFormDialog({
   account,
   accounts = [],
@@ -406,78 +411,74 @@ export function AccountFormDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         aria-describedby={undefined}
-        className={cn(
-          'max-h-[85vh] overflow-y-auto',
-          account ? 'sm:max-w-lg' : 'sm:max-w-3xl',
-        )}
+        className={account ? 'sm:max-w-lg' : 'sm:max-w-3xl'}
       >
         <DialogHeader>
           <DialogTitle>{account ? 'Edit Akun' : 'Tambah Akun'}</DialogTitle>
         </DialogHeader>
 
         {!account ? (
-          <div className="flex flex-col gap-3.5">
+          <div className="flex flex-col gap-4">
             {/* Shared Account Group Name (unites platforms even when handles differ) */}
-            <div className="flex flex-col gap-1.5 rounded-xl border border-border/60 bg-muted/20 p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <FieldLabel htmlFor="create-account-group-name" className="text-xs font-medium">
-                  Nama Akun / Grup (opsional)
-                </FieldLabel>
-                {createGroupName.trim().length > 0 && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    disabled={saving}
-                    onClick={() => {
-                      const raw = createGroupName.trim()
-                      const suggested = raw.startsWith('@')
-                        ? raw
-                        : `@${raw.toLowerCase().replace(/\s+/g, '.')}`
-                      setCreateRows((prev) => {
-                        const next: CreateRowsMap = { ...prev }
-                        for (const [key] of PLATFORM_SUGGESTIONS) {
-                          const cur = next[key]
-                          if (cur && !cur.username.trim()) {
-                            next[key] = { ...cur, username: suggested, serverError: null }
-                          }
+            <FieldGroup>
+              <Field>
+                <FieldLabel htmlFor="create-account-group-name">Nama Akun (opsional)</FieldLabel>
+                <Input
+                  id="create-account-group-name"
+                  aria-label="Nama Akun (Grup)"
+                  value={createGroupName}
+                  disabled={saving}
+                  onChange={(e) => setCreateGroupName(e.target.value)}
+                  placeholder="Mis. Livou Daily"
+                />
+                <FieldDescription>
+                  Menggabungkan platform walau username beda titik atau kata.
+                </FieldDescription>
+              </Field>
+              {createGroupName.trim().length > 0 && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={saving}
+                  onClick={() => {
+                    const raw = createGroupName.trim()
+                    const suggested = raw.startsWith('@')
+                      ? raw
+                      : `@${raw.toLowerCase().replace(/\s+/g, '.')}`
+                    setCreateRows((prev) => {
+                      const next: CreateRowsMap = { ...prev }
+                      for (const [key] of PLATFORM_SUGGESTIONS) {
+                        const cur = next[key]
+                        if (cur && !cur.username.trim()) {
+                          next[key] = { ...cur, username: suggested, serverError: null }
                         }
-                        return next
-                      })
-                    }}
-                  >
-                    Isi otomatis ke username kosong
-                  </Button>
-                )}
-              </div>
-              <Input
-                id="create-account-group-name"
-                aria-label="Nama Akun (Grup)"
-                value={createGroupName}
-                disabled={saving}
-                onChange={(e) => setCreateGroupName(e.target.value)}
-                placeholder="Mis. Livou Daily — gabungkan platform walau username beda titik/kata"
-                className="h-9 text-sm"
-              />
-            </div>
+                      }
+                      return next
+                    })
+                  }}
+                >
+                  Isi otomatis ke username kosong
+                </Button>
+              )}
+            </FieldGroup>
 
             {/* Column headers (desktop) */}
-            <div className="hidden px-1 sm:grid sm:grid-cols-[136px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] sm:items-center sm:gap-2.5">
-              <span className="px-2 text-xs leading-4 font-medium text-muted-foreground">
+            <div className="-mb-2 hidden px-5 sm:grid sm:grid-cols-[136px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] sm:items-center sm:gap-4">
+              <span className="text-xs leading-4 font-medium text-muted-foreground">
                 Platform
               </span>
-              <span className="px-1 text-xs leading-4 font-medium text-muted-foreground">
+              <span className="text-xs leading-4 font-medium text-muted-foreground">
                 Username
               </span>
-              <span className="px-1 text-xs leading-4 font-medium text-muted-foreground">
+              <span className="text-xs leading-4 font-medium text-muted-foreground">
                 Email (opsional)
               </span>
-              <span className="px-1 text-xs leading-4 font-medium text-muted-foreground">
+              <span className="text-xs leading-4 font-medium text-muted-foreground">
                 Password (opsional)
               </span>
             </div>
 
-            <div className="flex flex-col gap-2.5">
+            <div className={cn(SETTINGS_BLOCK, 'flex flex-col divide-y overflow-hidden p-0')}>
               {PLATFORM_SUGGESTIONS.map(([platformKey, label]) => {
                 const row = createRows[platformKey] ?? {
                   username: '',
@@ -497,20 +498,20 @@ export function AccountFormDialog({
                     key={platformKey}
                     data-create-platform={platformKey}
                     className={cn(
-                      'flex flex-col gap-1.5 rounded-xl border border-transparent p-1 transition-colors',
-                      isPreselected && 'border-primary/30 bg-muted/25 p-2',
-                      rowError && 'border-destructive/40 bg-destructive/5 p-2',
+                      'flex flex-col px-5 py-1.5 transition-colors',
+                      isPreselected && 'bg-accent/60',
+                      rowError && 'bg-destructive/5',
                     )}
                   >
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-[136px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] sm:items-center sm:gap-2.5">
+                    <div className="grid grid-cols-1 divide-y sm:grid-cols-[136px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] sm:items-center sm:gap-4 sm:divide-y-0">
                       {/* Platform label pill */}
-                      <div className="flex h-9 min-w-0 items-center gap-2 rounded-full border border-border/60 bg-muted/35 px-3">
+                      <div className="flex h-11 min-w-0 items-center gap-2.5">
                         <PlatformLogoMark
                           platform={platformKey}
                           size="sm"
                           className="rounded-full"
                         />
-                        <span className="truncate text-xs leading-4 font-medium text-foreground">
+                        <span className="truncate text-base font-medium text-foreground sm:text-[15px]">
                           {label}
                         </span>
                       </div>
@@ -525,7 +526,7 @@ export function AccountFormDialog({
                         }
                         placeholder="@username"
                         aria-invalid={Boolean(rowError)}
-                        className="h-9 text-sm"
+                        className={CREATE_INPUT}
                       />
 
                       {/* Email */}
@@ -538,7 +539,7 @@ export function AccountFormDialog({
                           updateCreateRow(platformKey, { email: e.target.value })
                         }
                         placeholder="akun@email.com"
-                        className="h-9 text-sm"
+                        className={CREATE_INPUT}
                       />
 
                       {/* Password with visibility toggle */}
@@ -553,7 +554,7 @@ export function AccountFormDialog({
                           }
                           placeholder="••••••••"
                           autoComplete="new-password"
-                          className="h-9 pr-9 text-sm"
+                          className={cn(CREATE_INPUT, 'pr-9')}
                         />
                         <button
                           type="button"
@@ -568,7 +569,7 @@ export function AccountFormDialog({
                               showPassword: !row.showPassword,
                             })
                           }
-                          className="absolute top-1/2 right-2.5 -translate-y-1/2 text-muted-foreground transition-colors hover:text-foreground"
+                          className="absolute top-1/2 right-0 -translate-y-1/2 p-2 text-muted-foreground transition-colors hover:text-foreground"
                         >
                           {row.showPassword ? (
                             <EyeOff className="size-4" aria-hidden="true" />
@@ -580,12 +581,16 @@ export function AccountFormDialog({
                     </div>
 
                     {rowError && (
-                      <FieldError className="px-1 text-xs">{rowError}</FieldError>
+                      <FieldError className="pb-2 text-xs">{rowError}</FieldError>
                     )}
                   </div>
                 )
               })}
             </div>
+
+            <p className="px-5 text-[13px] leading-snug text-muted-foreground">
+              Isi baris platform yang ingin didaftarkan. Baris kosong dilewati.
+            </p>
 
             {attempted && touchedCreateEntries.length === 0 && (
               <FieldError className="px-1 text-xs">
@@ -663,7 +668,7 @@ export function AccountFormDialog({
             </div>
             <Field>
               <FieldLabel htmlFor="account-password">
-                Password (biarkan kosong untuk tetap)
+                Password
               </FieldLabel>
               <Input
                 id="account-password"
@@ -677,12 +682,12 @@ export function AccountFormDialog({
             </Field>
             <>
               <Field>
-                <FieldLabel htmlFor="account-group-name">Nama Akun / Grup (opsional)</FieldLabel>
+                <FieldLabel htmlFor="account-group-name">Nama Akun (opsional)</FieldLabel>
                 <Input
                   id="account-group-name"
                   value={groupName}
                   onChange={(e) => setGroupName(e.target.value)}
-                  placeholder="Mis. Livou Daily — gabungkan platform yang beda username"
+                  placeholder="Mis. Livou Daily"
                 />
               </Field>
               <Field>
@@ -783,14 +788,7 @@ export function AccountFormDialog({
           </FieldGroup>
         )}
 
-        <DialogFooter className="sm:items-center sm:justify-between">
-          {!account ? (
-            <span className="text-xs leading-4 text-muted-foreground">
-              Isi baris platform yang ingin didaftarkan — baris kosong dilewati.
-            </span>
-          ) : (
-            <span />
-          )}
+        <DialogFooter>
           <Button onClick={handleSubmit} disabled={saving}>
             {saving
               ? 'Menyimpan...'

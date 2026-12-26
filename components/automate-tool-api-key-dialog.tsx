@@ -57,7 +57,7 @@ export function AutomateToolApiKeyDialog({ open, onOpenChange, onConnected, conn
         <FieldGroup>
           <Field data-invalid={attempted && !apiKey.trim()}>
             <FieldLabel htmlFor="buffer-api-key">API key</FieldLabel>
-            <Input id="buffer-api-key" type="password" autoComplete="off" value={apiKey} disabled={saving} aria-invalid={attempted && !apiKey.trim()} onChange={(event) => { setApiKey(event.target.value); setOrganizations(null); setOrganizationId(undefined); setSaveAttempted(false); setError(null) }} />
+            <Input id="buffer-api-key" type="password" autoComplete="off" placeholder="Tempel kunci" value={apiKey} disabled={saving} aria-invalid={attempted && !apiKey.trim()} onChange={(event) => { setApiKey(event.target.value); setOrganizations(null); setOrganizationId(undefined); setSaveAttempted(false); setError(null) }} />
             {attempted && !apiKey.trim() && <FieldError>API key wajib diisi.</FieldError>}
           </Field>
           <Button variant="outline" disabled={saving} onClick={() => void inspect()}>{saving ? 'Memproses…' : 'Periksa koneksi'}</Button>

@@ -8,6 +8,7 @@ import {
   DialogContent,
   DialogDescription,
   DialogFooter,
+  DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
@@ -362,6 +363,7 @@ export function AutoScheduleManualDialog({
         {/* The logo names the shop the record is about, so it sits with the
             title rather than inside the link field — the field is for typing,
             and the title is what the eye lands on first. */}
+        <DialogHeader>
         <DialogTitle className="flex items-center gap-2">
           {logo && (
             // eslint-disable-next-line @next/next/no-img-element
@@ -376,16 +378,11 @@ export function AutoScheduleManualDialog({
         <DialogDescription className="sr-only">
           {correcting ? 'Memperbaiki catatan yang sudah tercatat.' : 'Mencatat hasil yang sudah kamu kerjakan sendiri.'}
         </DialogDescription>
-
-        {/* An empty line between the title and the first field, so the title
-            reads as its own block instead of a label for the link field
-            (requested 2026-09-24). */}
-        <div className="h-2" aria-hidden />
+        </DialogHeader>
 
         <FieldGroup>
           <Field data-invalid={showUrlError}>
             <FieldLabel>Link {target?.kind === 'comment' ? 'komentar' : 'postingan'}</FieldLabel>
-            <div className="relative">
               <Input
                 value={url}
                 onChange={(e) => urlField.handlers.onChange(e.target.value)}
@@ -394,7 +391,6 @@ export function AutoScheduleManualDialog({
                 aria-invalid={showUrlError}
                 id="manual-url"
               />
-            </div>
             {showUrlError && <FieldError>{urlError}</FieldError>}
           </Field>
 
@@ -430,7 +426,7 @@ export function AutoScheduleManualDialog({
                   control is a spinner pair with no visible options, so
                   "14.30" had to be typed blind. Hour 0–23 and minute 0–59,
                   each readable in one glance. */}
-              <div className="grid grid-cols-2 gap-2">
+              <div className="settings-value">
                 <Select
                   value={hourValue}
                   onValueChange={(v) => setPublishedTime(`${v}:${minuteValue ?? '00'}`)}
@@ -439,7 +435,7 @@ export function AutoScheduleManualDialog({
                     id="manual-hour"
                     aria-label="Jam"
                     aria-invalid={attempted && !filled.time}
-                    className="w-16"
+                    
                   >
                     <SelectValue placeholder="--" />
                   </SelectTrigger>
@@ -478,7 +474,7 @@ export function AutoScheduleManualDialog({
                     id="manual-time"
                     aria-label="Menit"
                     aria-invalid={attempted && !filled.time}
-                    className="w-16"
+                    
                   >
                     <SelectValue placeholder="--" />
                   </SelectTrigger>

@@ -11,7 +11,7 @@ yang belum pernah dieksekusi.
 
 **Blocked by:** —
 
-**Status:** todo
+**Status:** superseded (2026-12-24) — ADR-0035/0036, nama jadi automate-tools
 
 - [ ] `git mv lib/postnify.ts lib/engines/postnify.ts`; badan fungsi tidak berubah sama sekali
 - [ ] `lib/engines/types.ts` memegang `EngineClient`, `EngineAccount`, `EngineSubmitInput`,
@@ -24,3 +24,7 @@ yang belum pernah dieksekusi.
       yang bisa dipulihkan
 - [ ] `tests/postnify.test.ts` hijau **tanpa perubahan assertion** — kalau assertion perlu diubah,
       itu tanda pemindaiannya salah, bukan testnya salah
+
+## Comments
+
+- 2026-12-24: klien ada di `lib/automate-tools/` dengan tipe netral vendor. Dicocokkan dengan kode; kriteria di atas tidak diuji ulang satu per satu.

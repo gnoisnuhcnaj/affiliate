@@ -235,7 +235,7 @@ export function ProductDetailDrawer({
               {editing ? 'Ubah informasi content' : 'Informasi lengkap content dan link affiliate'}
             </DrawerDescription>
           </DrawerHeader>
-          <div className="max-h-[60vh] overflow-y-auto px-4 pb-2">
+          <div className="max-h-[60vh] overflow-y-auto px-5 pb-2">
             <FieldGroup>
               {/* Metode creation — DELIBERATELY not a required field here,
                   unlike in + New Content. This panel is the tool for
@@ -262,7 +262,7 @@ export function ProductDetailDrawer({
                     </SelectContent>
                   </Select>
                 ) : (
-                  <span className="text-sm">
+                  <span className="settings-value">
                     {product.creationMethod
                       ? CREATION_METHOD_LABELS[product.creationMethod]
                       : 'Belum diisi'}
@@ -314,20 +314,20 @@ export function ProductDetailDrawer({
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field>
                   <FieldLabel>Date Register</FieldLabel>
-                  <span className="text-sm text-muted-foreground">
+                  <span className="settings-value">
                     {formatDateTime(product.uploadedAt)}
                   </span>
                 </Field>
 
                 <Field>
                   <FieldLabel>PIC Register</FieldLabel>
-                  <span className="text-sm">{product.picName || '—'}</span>
+                  <span className="settings-value">{product.picName || '—'}</span>
                 </Field>
               </div>
             </FieldGroup>
           </div>
 
-          <DrawerFooter className="flex-row justify-center gap-2 border-t">
+          <DrawerFooter>
             {editing ? (
               <>
                 <Button variant="outline" onClick={() => setEditing(false)} disabled={saving}>

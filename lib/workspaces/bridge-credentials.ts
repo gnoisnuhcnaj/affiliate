@@ -23,6 +23,31 @@ export async function createWorkspaceBridge(db: DbConnection, principal: Verifie
   })
 }
 
+/**
+ * A PC that asked for access from its own app (ADR-0100). The app already holds the pairing code,
+ * so only its hash is stored and nothing secret passes through the browser.
+ */
+export async function approveWorkspaceBridgeLink(
+  db: DbConnection,
+  principal: VerifiedWorkspacePrincipal,
+  workspaceId: string,
+  link: { bridgeId: string; proof: string; name: string },
+) {
+  return db.transaction(async transaction => {
+    const tx = transaction as DbConnection
+    await requireWorkspacePermission(tx, principal, workspaceId, '/accounts', 'manage')
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`bridge-credential:${link.bridgeId}`}))`)
+    const [existing] = await tx.select({ workspaceId: workspaceBridges.workspaceId, pairingHash: workspaceBridges.pairingHash, credentialHash: workspaceBridges.credentialHash }).from(workspaceBridges).where(eq(workspaceBridges.id, link.bridgeId))
+    // Approving again (a second click, a reload once it is connected) changes nothing; an ID that
+    // was revoked, or that somebody else asked for, stays closed.
+    if (existing) {
+      if (existing.workspaceId === workspaceId && (existing.credentialHash || equal(existing.pairingHash, link.proof))) return
+      throw new WorkspaceConflictError('Permintaan ini sudah dipakai. Buka ulang aplikasinya di PC.')
+    }
+    await tx.insert(workspaceBridges).values({ id: link.bridgeId, workspaceId, name: link.name, hostId: nanoid(), pairingHash: link.proof, pairingExpiresAt: new Date(Date.now() + 600_000).toISOString() })
+  })
+}
+
 /** Bootstrap requires a separately authorized machine DB role; there is no public route yet. */
 export async function redeemWorkspaceBridgePairing(db: DbConnection, bridgeId: string, code: string, now = Date.now()) {
   return db.transaction(async transaction => {

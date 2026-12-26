@@ -17,6 +17,8 @@ import type {
   DevicePlatformCheckResult,
   SyncedPostMetrics,
 } from '../protocol/mobile-upload-jobs'
+import { flowNeedsProducts, type MobileFlowStep } from '../protocol/mobile-flow'
+import type { FlowStepListener, MobileFlowOutcome } from './mobile-flow-engine'
 import type { StagedJobMedia } from './mobile-media-transfer'
 import type { AuthorizeNativeMobileCall } from './mobile-mcp-native'
 
@@ -270,10 +272,32 @@ export async function captureAdbFailureScreenshot(
   }
 }
 
+/** A stored upload flow to use instead of the built-in steps (ADR-0098). */
+export interface UploadFlowSession {
+  steps: readonly MobileFlowStep[]
+  /** Calibration test: replay everything, then leave the app without publishing. */
+  rehearsal?: boolean
+  onStep?: FlowStepListener
+  /** Hears how the steps went, before anything is published. */
+  onPrepared?: (outcome: MobileFlowOutcome) => void
+}
+
+export type UploadFlowPreparer = (
+  job: ClaimedMobileUploadJob,
+  mediaFileName: string,
+  session: UploadFlowSession,
+  signal?: AbortSignal,
+) => Promise<{
+  outcome: MobileFlowOutcome
+  publishButton: ScreenElement | null
+  findPublishButton: (elements: readonly ScreenElement[]) => ScreenElement | null
+}>
+
 export type MobilePlatformUploadDriver = (
   job: ClaimedMobileUploadJob,
   staged: StagedJobMedia,
   signal?: AbortSignal,
+  flow?: UploadFlowSession,
 ) => Promise<PlatformUploadResult>
 
 /**
@@ -351,7 +375,7 @@ export interface ScreenElement {
   selected?: boolean
 }
 
-function extractResultText(result: CallToolResult): string {
+export function extractResultText(result: CallToolResult): string {
   if (!Array.isArray(result.content)) return ''
   return result.content
     .filter((item): item is { type: 'text'; text: string } => item.type === 'text' && typeof item.text === 'string')
@@ -359,7 +383,7 @@ function extractResultText(result: CallToolResult): string {
     .join('\n')
 }
 
-function parseInstalledPackages(rawText: string): Set<string> {
+export function parseInstalledPackages(rawText: string): Set<string> {
   const packages = new Set<string>()
   const trimmed = rawText.trim()
   if (!trimmed) return packages
@@ -567,11 +591,11 @@ export function parseScreenElements(rawText: string): ScreenElement[] {
   return parseCompactTextElements(trimmed)
 }
 
-function elementHaystack(element: ScreenElement): string {
+export function elementHaystack(element: ScreenElement): string {
   return `${element.text} ${element.label} ${element.identifier} ${element.type}`.toLowerCase()
 }
 
-function isTappable(element: ScreenElement): boolean {
+export function isTappable(element: ScreenElement): boolean {
   if (element.disabled) return false
   return Boolean(element.ref || (element.x !== undefined && element.y !== undefined))
 }
@@ -584,7 +608,7 @@ function findElement(elements: readonly ScreenElement[], patterns: readonly RegE
   return null
 }
 
-function matchesCompiledMatcher(element: ScreenElement, matcher: CompiledCalibrationMatcher): boolean {
+export function matchesCompiledMatcher(element: ScreenElement, matcher: CompiledCalibrationMatcher): boolean {
   if (matcher.kind === 'exact') {
     return matcher.regex.test(element.text.trim()) || matcher.regex.test(element.label.trim())
   }
@@ -609,7 +633,7 @@ function findCalibratedElement(
   return findElement(elements, defaultPatterns)
 }
 
-function resolvePlatformPackages(
+export function resolvePlatformPackages(
   platform: CalibrationPlatform,
   calibration?: MobileCalibrationConfig,
 ): readonly string[] {
@@ -618,7 +642,7 @@ function resolvePlatformPackages(
   return [...new Set([...overrides, ...PLATFORM_PACKAGE_CANDIDATES[platform]])]
 }
 
-function resolveRolePatterns(
+export function resolveRolePatterns(
   platform: CalibrationPlatform,
   role: CalibrationRole,
   defaultPatterns: readonly RegExp[],
@@ -629,7 +653,7 @@ function resolveRolePatterns(
   return [...overrides, ...defaultPatterns]
 }
 
-function delay(ms: number, signal?: AbortSignal): Promise<void> {
+export function delay(ms: number, signal?: AbortSignal): Promise<void> {
   if (ms <= 0) return Promise.resolve()
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
@@ -648,7 +672,7 @@ function delay(ms: number, signal?: AbortSignal): Promise<void> {
   })
 }
 
-function sanitizeErrorMessage(error: unknown, fallback: string): string {
+export function sanitizeErrorMessage(error: unknown, fallback: string): string {
   const raw = error instanceof Error ? error.message : ''
   const clean = raw.replace(/\s+/g, ' ').trim()
   if (!clean) return fallback
@@ -679,7 +703,7 @@ const STANDALONE_LOGIN_CTA_PATTERN =
 const LOGIN_WALL_PROMPT_PATTERN =
   /\b(?:log\s*in\s+to\s+(?:continue|tiktok|instagram|facebook|shopee|your\s+account)|sign\s*in\s+to\s+continue|masuk\s+ke\s+akun|silakan\s+masuk|log\s*in\s+or\s+sign\s*up|masuk\s*\/\s*daftar)\b/i
 
-const TRANSIENT_UI_DUMP_ERROR_PATTERN =
+export const TRANSIENT_UI_DUMP_ERROR_PATTERN =
   /(?:failed to dump ui|failed to get view|no xml content|no ui hierarchy|could not obtain view hierarchy)/i
 
 function detectLoginWall(elements: readonly ScreenElement[], createPatterns: readonly RegExp[]): boolean {
@@ -693,6 +717,18 @@ function detectLoginWall(elements: readonly ScreenElement[], createPatterns: rea
     const combined = `${text} ${label}`.trim()
     return combined.length > 0 && combined.length <= 120 && LOGIN_WALL_PROMPT_PATTERN.test(combined)
   })
+}
+
+/** True when the platform app is asking for a login instead of showing its normal screens. */
+export function isPlatformLoginWall(
+  elements: readonly ScreenElement[],
+  platform: CalibrationPlatform,
+  calibration?: MobileCalibrationConfig,
+): boolean {
+  return detectLoginWall(
+    elements,
+    resolveRolePatterns(platform, 'create', CREATE_PATTERNS[platform], calibration),
+  )
 }
 
 function detectAccountMismatch(
@@ -729,6 +765,20 @@ function detectAccountMismatch(
   }
   if (handles.size === 0 || handles.has(expected)) return null
   return [...handles][0] ?? null
+}
+
+const INSTAGRAM_PROFILE_TITLE_PATTERN = /com\.instagram\.android:id\/action_bar_title\b/i
+
+function extractInstagramTitleHandle(elements: readonly ScreenElement[]): string | null {
+  // Other screens reuse the title node for words such as "Reels", so require the profile page.
+  const onProfile = elements.some(
+    (el) =>
+      /profile_header|profile_tab_icon_view/i.test(el.identifier) && !/row_feed/i.test(el.identifier),
+  )
+  if (!onProfile) return null
+  const title = elements.find((el) => INSTAGRAM_PROFILE_TITLE_PATTERN.test(el.identifier))
+  const candidate = (title?.text.trim() || title?.label.trim() || '').replace(/^@/, '').toLowerCase()
+  return /^[a-z0-9._]{2,30}$/.test(candidate) && candidate !== 'instagram' ? candidate : null
 }
 
 const PLATFORM_URL_PATTERNS: Record<ClaimedMobileUploadJob['platform'], RegExp> = {
@@ -861,7 +911,7 @@ function defaultPublishPatterns(platform: ClaimedMobileUploadJob['platform']): r
   return PUBLISH_PATTERNS
 }
 
-function findPublishButton(
+export function findPublishButton(
   elements: readonly ScreenElement[],
   platform: ClaimedMobileUploadJob['platform'],
   calibration?: MobileCalibrationConfig,
@@ -1056,7 +1106,7 @@ const CART_SAVE_PATTERNS: readonly RegExp[] = [
   /\b(save|simpan|selesai|done|confirm|konfirmasi|post|terapkan|apply|tambah|add)\b/,
 ]
 
-const POPUP_DISMISS_PATTERNS: readonly RegExp[] = [
+export const POPUP_DISMISS_PATTERNS: readonly RegExp[] = [
   /com\.android\.permissioncontroller:id\/permission_deny_button\b/,
   /com\.shopee\.id:id\/btn_next\b/,
   /com\.instagram\.android:id\/bb_primary_action_container\b/,
@@ -1141,6 +1191,7 @@ function findProfileTab(
   elements: readonly ScreenElement[],
   platform?: CalibrationPlatform,
   calibration?: MobileCalibrationConfig,
+  exactOnly = false,
 ): ScreenElement | null {
   if (platform && calibration) {
     const overrides = compileRoleOverrideMatchers(calibration, platform, 'profileTab')
@@ -1166,7 +1217,7 @@ function findProfileTab(
       /^(?:profil|profile|saya|me|you|akun)$/i.test(element.text.trim()) ||
       /^buka\s+profil$/i.test(element.label.trim()),
   )
-  return exactTab ?? findElement(candidates, PROFILE_TAB_PATTERNS)
+  return exactTab ?? (exactOnly ? null : findElement(candidates, PROFILE_TAB_PATTERNS))
 }
 
 function findProfilePostTile(elements: readonly ScreenElement[]): ScreenElement | null {
@@ -1185,20 +1236,43 @@ function findProfilePostTile(elements: readonly ScreenElement[]): ScreenElement 
 
 const CAMERA_GALLERY_TILE_PATTERN = /(?:open\s+camera|^camera$|^kamera$)/i
 
-function isCameraGalleryTile(element: ScreenElement): boolean {
+export function isCameraGalleryTile(element: ScreenElement): boolean {
   return CAMERA_GALLERY_TILE_PATTERN.test(`${element.text.trim()} ${element.label.trim()}`.trim())
 }
 
-function findFirstGalleryVideo(
+/**
+ * True when a visible search result shares at least half of the significant words of the
+ * registry name. Marketplace titles rarely equal the registry name, but an unrelated
+ * recommendation must never be attached to an affiliate post.
+ */
+export function resemblesProductName(title: string, productName: string): boolean {
+  const words = productName.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []
+  const haystack = title.toLowerCase()
+  if (words.length === 0) return haystack.includes(productName.trim().toLowerCase())
+  const hits = words.filter((word) => haystack.includes(word)).length
+  return hits > 0 && hits * 2 >= words.length
+}
+
+export function findFirstGalleryVideo(
   elements: readonly ScreenElement[],
   platform: ClaimedMobileUploadJob['platform'],
   mediaPatterns: readonly RegExp[],
+  isPhoto = false,
 ): ScreenElement | null {
   const candidates = elements.filter((element) => isTappable(element) && !isCameraGalleryTile(element))
   const exactFile = findElement(candidates, mediaPatterns.slice(0, 2))
   if (exactFile) return exactFile
 
   if (platform === 'instagram') {
+    if (isPhoto) {
+      return (
+        candidates.find(
+          (element) =>
+            /com\.instagram\.android:id\/gallery_grid_item_thumbnail\b/i.test(element.identifier) &&
+            !/\bvideo\b/i.test(element.label),
+        ) ?? null
+      )
+    }
     const videoThumb = candidates.find(
       (element) =>
         /com\.instagram\.android:id\/gallery_grid_item_thumbnail\b/i.test(element.identifier) &&
@@ -1388,6 +1462,7 @@ export interface DefaultMobileMcpUploadDriverOptions {
   readDeviceClipboard?: (serial: string, signal?: AbortSignal) => Promise<string | null>
   captureFailureScreenshot?: (serial: string) => Promise<CapturedFailureScreenshot | undefined>
   getCalibration?: () => MobileCalibrationConfig | undefined
+  prepareUploadWithFlow?: UploadFlowPreparer
 }
 
 /**
@@ -1636,7 +1711,15 @@ export function createDefaultMobileMcpUploadDriver(
     | { ok: true; elements: ScreenElement[]; switched: boolean }
     | { ok: false; elements: ScreenElement[]; mismatchedHandle: string }
   > {
-    const initialMismatch = detectAccountMismatch(initialElements, expectedUsername)
+    const expectedHandle = expectedUsername.trim().replace(/^@+/, '').toLowerCase()
+    const findMismatch = (list: readonly ScreenElement[], username: string): string | null => {
+      if (platform !== 'instagram') return detectAccountMismatch(list, username)
+      // Instagram shows the active handle without "@" in the profile title.
+      const active = extractInstagramTitleHandle(list)
+      if (active) return active === expectedHandle ? null : active
+      return detectAccountMismatch(list, username)
+    }
+    const initialMismatch = findMismatch(initialElements, expectedUsername)
     if (!initialMismatch) {
       return { ok: true, elements: initialElements, switched: false }
     }
@@ -1654,6 +1737,7 @@ export function createDefaultMobileMcpUploadDriver(
       findElement(list, [
         ...switcherPatterns,
         new RegExp(`@${escapedMismatch}\\b`),
+        ...(platform === 'instagram' ? [INSTAGRAM_PROFILE_TITLE_PATTERN] : []),
       ])
 
     let switcherTrigger = findSwitcherTrigger(elements)
@@ -1664,7 +1748,7 @@ export function createDefaultMobileMcpUploadDriver(
         if (!tapProfile.isError) {
           await stepPause(signal)
           elements = await inspectScreen(serial, signal)
-          const postProfileMismatch = detectAccountMismatch(elements, expectedUsername)
+          const postProfileMismatch = findMismatch(elements, expectedUsername)
           if (!postProfileMismatch) {
             return { ok: true, elements, switched: true }
           }
@@ -1699,11 +1783,51 @@ export function createDefaultMobileMcpUploadDriver(
     await stepPause(signal)
     elements = await inspectScreen(serial, signal)
 
-    const remainingMismatch = detectAccountMismatch(elements, expectedUsername)
+    const remainingMismatch = findMismatch(elements, expectedUsername)
     if (remainingMismatch) {
       return { ok: false, elements, mismatchedHandle: remainingMismatch }
     }
     return { ok: true, elements, switched: true }
+  }
+
+  /**
+   * Home feeds never show who is logged in, so read it from the Profile tab and switch when the
+   * phone's other slot is active (ADR-0081). An unreadable handle is not treated as a mismatch.
+   */
+  async function confirmActiveAccount(
+    job: ClaimedMobileUploadJob,
+    packageName: string,
+    calibration: MobileCalibrationConfig | undefined,
+    signal?: AbortSignal,
+  ): Promise<{ ok: true } | { ok: false; mismatchedHandle: string }> {
+    // Facebook only exposes a display name, which cannot be compared with the registry handle.
+    if (stepDelayMs <= 0 || job.platform === 'facebook') return { ok: true }
+    await invokeTool(job.deviceSerial, 'mobile_terminate_app', { packageName }, signal).catch(() => {})
+    await delay(800, signal)
+    const launched = await invokeTool(job.deviceSerial, 'mobile_launch_app', { packageName }, signal)
+    if (launched.isError) return { ok: true }
+    await waitAtLeast(4500, signal)
+    let elements = await inspectScreen(job.deviceSerial, signal)
+    if (elements.some((el) => /popup_banner_image/i.test(el.identifier))) {
+      await invokeTool(job.deviceSerial, 'mobile_press_button', { button: 'BACK' }, signal).catch(() => {})
+      await waitAtLeast(1500, signal)
+      elements = await inspectScreen(job.deviceSerial, signal)
+    }
+    const profileTab = findProfileTab(elements, job.platform, calibration, true)
+    if (!profileTab) return { ok: true }
+    const tapped = await tapElement(job.deviceSerial, profileTab, signal)
+    if (tapped.isError) return { ok: true }
+    await waitAtLeast(2500, signal)
+    elements = await inspectScreen(job.deviceSerial, signal)
+    const check = await ensureTargetAccountActive(
+      job.deviceSerial,
+      job.expectedUsername,
+      elements,
+      signal,
+      job.platform,
+      calibration,
+    )
+    return check.ok ? { ok: true } : { ok: false, mismatchedHandle: check.mismatchedHandle }
   }
 
   async function waitUntilElement<T>(
@@ -1820,8 +1944,11 @@ export function createDefaultMobileMcpUploadDriver(
       elements = await inspectScreen(serial, signal)
 
       const normalizedQuery = productName.toLowerCase()
-      const hasMatchingTitle = (list: readonly ScreenElement[]) =>
-        list.some((el) => `${el.text} ${el.label}`.toLowerCase().includes(normalizedQuery) && (el.y ?? 0) > 500)
+      const isResultTitle = (el: ScreenElement) => !/edittext/i.test(el.type) && (el.y ?? 0) > 500
+      const findResultTitle = (list: readonly ScreenElement[]) =>
+        list.find((el) => isResultTitle(el) && `${el.text} ${el.label}`.toLowerCase().includes(normalizedQuery)) ??
+        list.find((el) => isResultTitle(el) && resemblesProductName(`${el.text} ${el.label}`, productName))
+      const hasMatchingTitle = (list: readonly ScreenElement[]) => Boolean(findResultTitle(list))
       const hasNoResults = elements.some((el) => /hasil\s+tidak\s+ditemukan/i.test(`${el.text} ${el.label}`))
       if (hasNoResults || !hasMatchingTitle(elements)) {
         const semuaTab = elements.find(
@@ -1838,9 +1965,7 @@ export function createDefaultMobileMcpUploadDriver(
       }
 
       const findTargetTambah = (list: readonly ScreenElement[]) => {
-        const titleMatch = list.find(
-          (el) => `${el.text} ${el.label}`.toLowerCase().includes(normalizedQuery) && (el.y ?? 0) > 500,
-        )
+        const titleMatch = findResultTitle(list)
         const tambahButtons = list.filter(
           (el) => isTappable(el) && /^tambah$/i.test(el.text.trim() || el.label.trim()) && (el.y ?? 0) > 500,
         )
@@ -1849,7 +1974,7 @@ export function createDefaultMobileMcpUploadDriver(
               (a, b) =>
                 Math.abs((a.y ?? 0) - (titleMatch.y ?? 0)) - Math.abs((b.y ?? 0) - (titleMatch.y ?? 0)),
             )[0]
-          : tambahButtons[0]
+          : undefined
       }
 
       const tambahWait = await waitUntilElement(serial, elements, findTargetTambah, 2, 2000, signal)
@@ -2474,7 +2599,7 @@ export function createDefaultMobileMcpUploadDriver(
     }
   }
 
-  return async (job, staged, signal) => {
+  return async (job, staged, signal, flow) => {
     const calibration = options?.getCalibration?.()
     let publishTapped = false
     const trace: string[] = []
@@ -2500,6 +2625,19 @@ export function createDefaultMobileMcpUploadDriver(
     }
     try {
       signal?.throwIfAborted()
+      const canUseFlow =
+        options?.prepareUploadWithFlow !== undefined &&
+        (job.jobKind ?? 'content_upload') === 'content_upload' &&
+        staged.items.length === 1 &&
+        staged.items[0].kind === 'video'
+      if (flow?.rehearsal && !canUseFlow) {
+        // Checked first: every path below this line may publish for real.
+        return {
+          outcome: 'failed',
+          failureCode: 'rehearsal_not_possible',
+          failureMessage: 'Alur ini hanya bisa diuji dengan satu video',
+        }
+      }
       if (job.jobKind === 'tiktok_cart') {
         const appsResult = await listInstalledApps(job.deviceSerial, signal)
         if (appsResult.isError) {
@@ -2527,6 +2665,14 @@ export function createDefaultMobileMcpUploadDriver(
             failureCode: 'missing_post_url',
             failureMessage: 'Link postingan TikTok tidak valid untuk pasang keranjang susulan',
           }
+        }
+        const activeAccount = await confirmActiveAccount(job, packageName, calibration, signal)
+        if (!activeAccount.ok) {
+          return withScreenshot(
+            'failed',
+            'account_switch_failed',
+            `Gagal pindah profil ke @${job.expectedUsername} (masih aktif @${activeAccount.mismatchedHandle}) — pastikan akun sudah login di Slot HP`,
+          )
         }
         const openRes = await invokeTool(
           job.deviceSerial,
@@ -2658,15 +2804,46 @@ export function createDefaultMobileMcpUploadDriver(
           elements = await inspectScreen(job.deviceSerial, signal)
         }
 
-        for (const productName of job.productNames) {
-          const escaped = productName.trim().toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-          if (!escaped) continue
-          const productRow = findElement(elements, [new RegExp(escaped), /\b(product|produk|tambah|add)\b/])
-          if (productRow) {
-            await tapElement(job.deviceSerial, productRow, signal)
-            await stepPause(signal)
-            elements = await inspectScreen(job.deviceSerial, signal)
+        // Every product must be selected by name before Save: saving without it would report a
+        // cart that was never attached.
+        const cartProductNames = job.productNames.map((name) => name.trim()).filter(Boolean)
+        if (cartProductNames.length === 0) {
+          return withScreenshot(
+            'failed',
+            'cart_product_missing',
+            'Tidak ada produk yang bisa dipasang ke keranjang TikTok',
+          )
+        }
+        for (const productName of cartProductNames) {
+          const findProductRow = (list: readonly ScreenElement[]) =>
+            list.find(
+              (el) =>
+                isTappable(el) &&
+                !/edittext/i.test(el.type) &&
+                `${el.text} ${el.label}`.toLowerCase().includes(productName.toLowerCase()),
+            )
+          let productRow = findProductRow(elements)
+          if (!productRow) {
+            const addEntry = findElement(elements, [/\b(product|produk|tambah|add)\b/])
+            if (addEntry) {
+              const tapEntry = await tapElement(job.deviceSerial, addEntry, signal)
+              if (!tapEntry.isError) {
+                await stepPause(signal)
+                elements = await inspectScreen(job.deviceSerial, signal)
+                productRow = findProductRow(elements)
+              }
+            }
           }
+          const tapProduct = productRow ? await tapElement(job.deviceSerial, productRow, signal) : null
+          if (!tapProduct || tapProduct.isError) {
+            return withScreenshot(
+              'failed',
+              'cart_product_not_found',
+              `Produk "${productName}" tidak ditemukan di etalase TikTok — keranjang belum disimpan`,
+            )
+          }
+          await stepPause(signal)
+          elements = await inspectScreen(job.deviceSerial, signal)
         }
 
         const saveBtn = findCalibratedElement(
@@ -2693,6 +2870,14 @@ export function createDefaultMobileMcpUploadDriver(
           )
         }
         await stepPause(signal)
+        elements = await inspectScreen(job.deviceSerial, signal)
+        if (elements.some((el) => UPLOAD_ERROR_PATTERNS.some((p) => p.test(elementHaystack(el))))) {
+          return withScreenshot(
+            'uncertain',
+            'cart_outcome_uncertain',
+            'TikTok melaporkan kendala setelah keranjang disimpan — periksa video di HP sebelum mengulang',
+          )
+        }
         await resetToHomeScreen(job.deviceSerial, signal)
         return {
           outcome: 'published',
@@ -2742,6 +2927,14 @@ export function createDefaultMobileMcpUploadDriver(
             'failed',
             'app_not_installed',
             `Aplikasi ${job.platform} belum terpasang di perangkat ${job.deviceName}`,
+          )
+        }
+        const activeAccount = await confirmActiveAccount(job, packageName, calibration, signal)
+        if (!activeAccount.ok) {
+          return withScreenshot(
+            'failed',
+            'account_switch_failed',
+            `Gagal pindah profil ke @${job.expectedUsername} (masih aktif @${activeAccount.mismatchedHandle}) — pastikan akun sudah login di Slot HP`,
           )
         }
         const openRes = await invokeTool(
@@ -2856,6 +3049,15 @@ export function createDefaultMobileMcpUploadDriver(
           failureMessage: 'Tidak ada file media yang siap diunggah ke perangkat HP',
         }
       }
+      if (staged.items.length > 1) {
+        // The gallery flow selects exactly one file; continuing would publish only the first slide.
+        return {
+          outcome: 'failed',
+          failureCode: 'carousel_not_supported',
+          failureMessage: `Carousel (${staged.items.length} media) belum didukung upload HP — terbitkan manual atau lewat Buffer`,
+        }
+      }
+      const isPhoto = staged.items[0].kind === 'photo'
 
       const appsResult = await listInstalledApps(job.deviceSerial, signal)
       if (appsResult.isError) {
@@ -2883,6 +3085,14 @@ export function createDefaultMobileMcpUploadDriver(
         )
       }
 
+      const activeAccount = await confirmActiveAccount(job, packageName, calibration, signal)
+      if (!activeAccount.ok) {
+        return withScreenshot(
+          'failed',
+          'account_switch_failed',
+          `Gagal pindah profil ke @${job.expectedUsername} (masih aktif @${activeAccount.mismatchedHandle}) — pastikan akun sudah login di Slot HP`,
+        )
+      }
       if (stepDelayMs > 0) {
         // Force-stop any stale cached activity (e.g. half-finished Gallery/Editor)
         // so the app starts cleanly on Home and reloads freshly scanned MediaStore files.
@@ -3009,6 +3219,225 @@ export function createDefaultMobileMcpUploadDriver(
         calibration,
       )
 
+      const platformBehavior = calibration?.platforms?.[job.platform]?.behavior
+      const allowDumpUiRecoverySwipe = platformBehavior?.dumpUiRecoverySwipe ?? true
+      /** Presses the publish button once and works out what became of the post. */
+      const publishAndConfirm = async (
+        publishButton: ScreenElement,
+        cartAttached: boolean,
+        isPublishVisible = (list: readonly ScreenElement[]) =>
+          Boolean(findPublishButton(list, job.platform, calibration)),
+      ): Promise<PlatformUploadResult> => {
+        const pubCoord =
+          publishButton.x !== undefined && publishButton.y !== undefined
+            ? `@${publishButton.x},${publishButton.y}`
+            : ''
+
+        // Irreversible side-effect boundary: once this tap is dispatched, never classify as retryable failure.
+        publishTapped = true
+        const { result: publishTap, modeTag } = await tapPublishButton(
+          job.deviceSerial,
+          publishButton,
+          platformBehavior,
+          signal,
+        )
+        trace.push(
+          `publish:${publishButton.identifier || publishButton.text || publishButton.label}${pubCoord}${modeTag}`,
+        )
+        if (publishTap.isError) {
+          return withScreenshot(
+            'uncertain',
+            'publish_outcome_uncertain',
+            'Tombol terbitkan sudah disentuh namun respons HP tidak pasti — cek aplikasi di HP sebelum kirim ulang',
+          )
+        }
+
+        const configuredPostWaitMs =
+          platformBehavior?.postPublishWaitMs ?? (job.platform === 'shopee' ? 3500 : undefined)
+        if (configuredPostWaitMs !== undefined && stepDelayMs > 0) {
+          await waitAtLeast(configuredPostWaitMs, signal)
+        } else {
+          await stepPause(signal)
+        }
+        const shopeePostPublishDumpRecovery =
+          job.platform === 'shopee' && allowDumpUiRecoverySwipe
+            ? async (attempt: number) => {
+                trace.push(`shopee_post_publish_escape:swipe_${attempt + 1}`)
+                await invokeTool(
+                  job.deviceSerial,
+                  'mobile_swipe_on_screen',
+                  { direction: 'up' },
+                  signal,
+                ).catch(() => {})
+                await (stepDelayMs > 0 ? waitAtLeast(2000, signal) : stepPause(signal))
+              }
+            : undefined
+        let afterElements = await inspectScreen(job.deviceSerial, signal, shopeePostPublishDumpRecovery)
+        if (
+          job.platform === 'instagram' &&
+          !afterElements.some((element) => IN_PROGRESS_UPLOAD_PATTERN.test(elementHaystack(element))) &&
+          !afterElements.some((element) =>
+            /com\.instagram\.android:id\/(?:feed_tab|clips_tab|profile_tab|search_tab|clips_viewer_view_pager)\b/i.test(
+              element.identifier,
+            ),
+          )
+        ) {
+          const finalShareBtn = afterElements.find(
+            (element) =>
+              isTappable(element) &&
+              !/save_draft|row_feed_button_share|direct_share|clips_ufi|ufi_/i.test(element.identifier) &&
+              /^(?:share|bagikan|terbitkan)$/i.test(element.text.trim() || element.label.trim()),
+          )
+          if (finalShareBtn) {
+            const shareTap = await tapElement(job.deviceSerial, finalShareBtn, signal)
+            if (shareTap.isError) {
+              return withScreenshot(
+                'uncertain',
+                'publish_outcome_uncertain',
+                'Tombol lanjut terbitkan Instagram sudah disentuh namun konfirmasi Share akhir gagal ditekan — cek profil HP sebelum kirim ulang',
+              )
+            }
+            await stepPause(signal)
+            afterElements = await inspectScreen(job.deviceSerial, signal)
+          }
+        }
+        if (afterElements.some((element) => UPLOAD_ERROR_PATTERNS.some((p) => p.test(elementHaystack(element))))) {
+          return withScreenshot(
+            'uncertain',
+            'publish_outcome_uncertain',
+            'Aplikasi melaporkan kendala setelah tombol terbitkan ditekan — periksa profil HP sebelum kirim ulang',
+          )
+        }
+
+        let confirmedBySignal = afterElements.some((element) =>
+          SUCCESS_PATTERNS.some((p) => p.test(elementHaystack(element))),
+        )
+        let publishStillVisible = isPublishVisible(afterElements)
+        const configuredRecheckMs =
+          platformBehavior?.postPublishRecheckWaitMs ?? (job.platform === 'shopee' ? 2500 : undefined)
+        if (configuredRecheckMs !== undefined && stepDelayMs > 0 && !confirmedBySignal && publishStillVisible) {
+          await waitAtLeast(configuredRecheckMs, signal)
+          afterElements = await inspectScreen(job.deviceSerial, signal, shopeePostPublishDumpRecovery)
+          if (afterElements.some((element) => UPLOAD_ERROR_PATTERNS.some((p) => p.test(elementHaystack(element))))) {
+            return withScreenshot(
+              'uncertain',
+              'publish_outcome_uncertain',
+              'Aplikasi melaporkan kendala setelah tombol terbitkan ditekan — periksa profil HP sebelum kirim ulang',
+            )
+          }
+          confirmedBySignal = afterElements.some((element) =>
+            SUCCESS_PATTERNS.some((p) => p.test(elementHaystack(element))),
+          )
+          publishStillVisible = isPublishVisible(afterElements)
+        }
+        if (!confirmedBySignal && publishStillVisible) {
+          const diag = await collectPostPublishDiagnostic(job.deviceSerial, afterElements, signal)
+          if (diag) trace.push(`diag:${diag}`)
+          return withScreenshot(
+            'uncertain',
+            'publish_outcome_uncertain',
+            'Tombol terbitkan masih terlihat setelah ditekan — verifikasi status unggahan di HP',
+          )
+        }
+        if (!confirmedBySignal) {
+          const postPublishAnomaly = detectPostPublishAnomaly(
+            afterElements,
+            resolvePlatformPackages(job.platform, calibration),
+          )
+          if (postPublishAnomaly) {
+            trace.push(`post_publish_guard:${postPublishAnomaly.reason}`)
+            const diag = await collectPostPublishDiagnostic(job.deviceSerial, afterElements, signal)
+            if (diag) trace.push(`diag:${diag}`)
+            return withScreenshot(
+              'uncertain',
+              'publish_outcome_uncertain',
+              postPublishAnomaly.message,
+            )
+          }
+        }
+
+        const publishedUrl = await capturePublishedPermalink(
+          job.deviceSerial,
+          job.platform,
+          job.expectedUsername,
+          afterElements,
+          confirmedBySignal,
+          signal,
+          calibration,
+        )
+
+        let commentOutcome: PlatformSelfCommentOutcome | undefined
+        const bundledComment = job.commentText?.trim() ?? ''
+        if ((job.platform === 'facebook' || job.platform === 'instagram') && bundledComment.length > 0) {
+          commentOutcome = await postSelfCommentOnPost({
+            serial: job.deviceSerial,
+            platform: job.platform,
+            expectedUsername: job.expectedUsername,
+            targetPostUrl: publishedUrl,
+            commentText: bundledComment,
+            currentElements: afterElements,
+            reopenUrlFirst: publishedUrl !== canonicalProfileUrl(job.platform, job.expectedUsername),
+            calibration,
+            signal,
+          })
+        }
+
+        await resetToHomeScreen(job.deviceSerial, signal)
+
+        return {
+          outcome: 'published',
+          publishedUrl,
+          publishedAt: new Date().toISOString(),
+          ...(cartAttached ? { cartAttached: true } : {}),
+          ...(commentOutcome ? { commentOutcome } : {}),
+        }
+      }
+
+      const firstFileName = staged.items[0].fileName.toLowerCase()
+      if (flow && canUseFlow && options?.prepareUploadWithFlow) {
+        const prepared = await options.prepareUploadWithFlow(job, firstFileName, flow, signal)
+        const { publishButton } = prepared
+        const outcome: MobileFlowOutcome =
+          flow.rehearsal && prepared.outcome.ok
+            ? // The filled composer is what a person looks at before trusting this flow.
+              { ...prepared.outcome, screenshot: await captureFailureScreenshot(job.deviceSerial) }
+            : prepared.outcome
+        flow.onPrepared?.(outcome)
+        if (flow.rehearsal) {
+          await invokeTool(job.deviceSerial, 'mobile_terminate_app', { packageName }, signal).catch(() => {})
+          await resetToHomeScreen(job.deviceSerial, signal)
+          return {
+            outcome: 'failed',
+            failureCode: 'rehearsal_only',
+            failureMessage: 'Uji alur selesai tanpa menerbitkan apa pun',
+          }
+        }
+        if (outcome.ok && publishButton) {
+          trace.push('flow:ok')
+          const cartAttached = flowNeedsProducts(job.platform) && job.productNames.length > 0
+          return await publishAndConfirm(publishButton, cartAttached, (list) =>
+            Boolean(prepared.findPublishButton(list)),
+          )
+        }
+        trace.push(`flow_stopped:${outcome.failedStepId ?? 'unknown'}`)
+        if (!outcome.stepFault) {
+          return withScreenshot('failed', 'mobile_ui_error', outcome.message ?? 'Alur upload HP terhenti')
+        }
+        // Nothing was published yet, so the built-in steps may still finish this upload.
+        await invokeTool(job.deviceSerial, 'mobile_terminate_app', { packageName }, signal).catch(() => {})
+        await waitAtLeast(800, signal)
+        await invokeTool(job.deviceSerial, 'mobile_launch_app', { packageName }, signal)
+        await waitAtLeast(4500, signal)
+        elements = await dismissBlockingPopupIfNeeded(
+          job.deviceSerial,
+          await inspectScreen(job.deviceSerial, signal),
+          createPatterns,
+          signal,
+          job.platform,
+          calibration,
+        )
+      }
+
       const createButton = findCreateButton(elements, job.platform, calibration)
       if (!createButton) {
         return withScreenshot(
@@ -3037,8 +3466,6 @@ export function createDefaultMobileMcpUploadDriver(
         await stepPause(signal)
       }
 
-      const platformBehavior = calibration?.platforms?.[job.platform]?.behavior
-      const allowDumpUiRecoverySwipe = platformBehavior?.dumpUiRecoverySwipe ?? true
       elements = await inspectScreen(
         job.deviceSerial,
         signal,
@@ -3075,8 +3502,7 @@ export function createDefaultMobileMcpUploadDriver(
             }
           : undefined,
       )
-      const firstFileBase = staged.items[0].fileName.toLowerCase()
-      const escapedFile = firstFileBase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      const escapedFile = firstFileName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
       const mediaPatterns = [
         new RegExp(escapedFile),
         /\blivouupload\b/,
@@ -3084,7 +3510,7 @@ export function createDefaultMobileMcpUploadDriver(
       ]
       const isTikTokHomeBeforePicker = (list: readonly ScreenElement[]) =>
         list.some((el) => /com\.ss\.android\.ugc\.trill:id\/osa\b/i.test(el.identifier)) &&
-        !findFirstGalleryVideo(list, 'tiktok', mediaPatterns) &&
+        !findFirstGalleryVideo(list, 'tiktok', mediaPatterns, isPhoto) &&
         !findCalibratedElement(list, 'tiktok', 'gallery', GALLERY_ENTRY_PATTERNS, calibration)
 
       if (job.platform === 'tiktok' && isTikTokHomeBeforePicker(elements)) {
@@ -3104,7 +3530,7 @@ export function createDefaultMobileMcpUploadDriver(
       }
       if (
         job.platform === 'shopee' &&
-        !findFirstGalleryVideo(elements, 'shopee', mediaPatterns) &&
+        !findFirstGalleryVideo(elements, 'shopee', mediaPatterns, isPhoto) &&
         !findCalibratedElement(elements, 'shopee', 'gallery', GALLERY_ENTRY_PATTERNS, calibration) &&
         !elements.some((el) => /iv_camera_content|ll_gallery_entrance/i.test(el.identifier))
       ) {
@@ -3175,7 +3601,7 @@ export function createDefaultMobileMcpUploadDriver(
           elements = await inspectScreen(job.deviceSerial, signal)
           const isInShopeeUploadFlow = (list: readonly ScreenElement[]) =>
             Boolean(
-              findFirstGalleryVideo(list, 'shopee', mediaPatterns) ||
+              findFirstGalleryVideo(list, 'shopee', mediaPatterns, isPhoto) ||
                 findCalibratedElement(list, 'shopee', 'gallery', GALLERY_ENTRY_PATTERNS, calibration) ||
                 list.some((el) => /iv_camera_content|ll_gallery_entrance/i.test(el.identifier)),
             )
@@ -3208,7 +3634,7 @@ export function createDefaultMobileMcpUploadDriver(
           }
         }
       }
-      if (job.platform === 'instagram') {
+      if (job.platform === 'instagram' && !isPhoto) {
         const reelModeButton = elements.find(
           (element) =>
             isTappable(element) && /com\.instagram\.android:id\/cam_dest_clips\b/i.test(element.identifier),
@@ -3232,6 +3658,8 @@ export function createDefaultMobileMcpUploadDriver(
       if (job.platform === 'tiktok') {
         const galleryCandidates = elements.filter(
           (el) =>
+            // The Videos tab would hide the staged photo and leave an unrelated clip first.
+            !(isPhoto && /^videos?$/i.test(el.text.trim() || el.label.trim())) &&
             !/long_press_layout/i.test(el.identifier) &&
             !((el.width ?? 0) >= 900 && (el.height ?? 0) >= 1000),
         )
@@ -3263,6 +3691,7 @@ export function createDefaultMobileMcpUploadDriver(
 
       if (
         job.platform === 'shopee' &&
+        !isPhoto &&
         elements.some(
           (el) =>
             /com\.shopee\.id:id\/(?:ll_check|iv_picture|tv_pick_next|tv_pick_top_next)\b/i.test(el.identifier) ||
@@ -3283,7 +3712,7 @@ export function createDefaultMobileMcpUploadDriver(
         }
       }
 
-      let mediaElement = findFirstGalleryVideo(elements, job.platform, mediaPatterns)
+      let mediaElement = findFirstGalleryVideo(elements, job.platform, mediaPatterns, isPhoto)
       if (!mediaElement && job.platform === 'instagram') {
         const recentsBtn = elements.find(
           (element) =>
@@ -3295,7 +3724,7 @@ export function createDefaultMobileMcpUploadDriver(
           await tapElement(job.deviceSerial, recentsBtn, signal).catch(() => {})
           await stepPause(signal)
           elements = await inspectScreen(job.deviceSerial, signal)
-          const videosAlbum = elements.find(
+          const videosAlbum = isPhoto ? undefined : elements.find(
             (element) =>
               isTappable(element) &&
               /^(?:videos|video)$/i.test(element.text.trim() || element.label.trim()),
@@ -3305,7 +3734,7 @@ export function createDefaultMobileMcpUploadDriver(
             await stepPause(signal)
             elements = await inspectScreen(job.deviceSerial, signal)
           }
-          mediaElement = findFirstGalleryVideo(elements, job.platform, mediaPatterns)
+          mediaElement = findFirstGalleryVideo(elements, job.platform, mediaPatterns, isPhoto)
         }
       }
       if (!mediaElement) {
@@ -3327,12 +3756,13 @@ export function createDefaultMobileMcpUploadDriver(
           }
           await stepPause(signal)
           elements = await inspectScreen(job.deviceSerial, signal)
-          if (job.platform === 'shopee') {
+          if (job.platform === 'shopee' && !isPhoto) {
             const videoTab = elements.find(
               (element) =>
                 isTappable(element) &&
                 /^video$/i.test(element.text.trim() || element.label.trim()) &&
-                (element.y ?? 0) < 450,
+                (element.y ?? 0) < 450 &&
+                element.selected !== true,
             )
             if (videoTab) {
               await tapElement(job.deviceSerial, videoTab, signal).catch(() => {})
@@ -3340,23 +3770,29 @@ export function createDefaultMobileMcpUploadDriver(
               elements = await inspectScreen(job.deviceSerial, signal)
             }
           }
-          mediaElement = findFirstGalleryVideo(elements, job.platform, mediaPatterns)
+          mediaElement = findFirstGalleryVideo(elements, job.platform, mediaPatterns, isPhoto)
         }
       }
 
-      if (mediaElement) {
-        trace.push(`media:${mediaElement.identifier || mediaElement.label || mediaElement.text || 'tile'}`)
-        const selectTap = await tapElement(job.deviceSerial, mediaElement, signal)
-        if (selectTap.isError) {
-          return withScreenshot(
-            'failed',
-            'media_select_failed',
-            'Gagal memilih file media dari galeri HP',
-          )
-        }
-        await (job.platform === 'tiktok' && stepDelayMs > 0 ? waitAtLeast(1800, signal) : stepPause(signal))
-        elements = await inspectScreen(job.deviceSerial, signal)
+      if (!mediaElement) {
+        // Facebook's composer can publish text only, so a missing file must stop the job here.
+        return withScreenshot(
+          'failed',
+          'media_not_found',
+          'File media Content tidak ditemukan di galeri HP — tidak ada yang diterbitkan',
+        )
       }
+      trace.push(`media:${mediaElement.identifier || mediaElement.label || mediaElement.text || 'tile'}`)
+      const selectTap = await tapElement(job.deviceSerial, mediaElement, signal)
+      if (selectTap.isError) {
+        return withScreenshot(
+          'failed',
+          'media_select_failed',
+          'Gagal memilih file media dari galeri HP',
+        )
+      }
+      await (job.platform === 'tiktok' && stepDelayMs > 0 ? waitAtLeast(1800, signal) : stepPause(signal))
+      elements = await inspectScreen(job.deviceSerial, signal)
 
       for (let step = 0; step < 5; step += 1) {
         elements = await dismissKnownOverlayIfPresent(job.deviceSerial, elements, job.platform, signal)
@@ -3464,9 +3900,24 @@ export function createDefaultMobileMcpUploadDriver(
         elements = attachResult.elements
         cartAttached = attachResult.attachedCount > 0
       }
+      if (job.platform === 'shopee' && job.productNames.length > 0 && onComposerScreen && !cartAttached) {
+        // ADR-0026: the Shopee cart is a hard prerequisite and cannot be added afterwards.
+        return withScreenshot(
+          'failed',
+          'cart_attach_failed',
+          'Menu Tambah Produk Shopee tidak ditemukan — video tidak diterbitkan tanpa keranjang',
+        )
+      }
 
       if (job.caption.trim().length > 0) {
         const captionField = findCaptionField(elements, job.platform, calibration)
+        if (!captionField && findPublishButton(elements, job.platform, calibration)) {
+          return withScreenshot(
+            'failed',
+            'caption_field_not_found',
+            'Kolom caption tidak ditemukan di HP — konten tidak diterbitkan tanpa caption',
+          )
+        }
         if (captionField) {
           const preCaptionPublishY = findPublishButton(elements, job.platform, calibration)?.y
           trace.push(`caption:${captionField.identifier || captionField.type}`)
@@ -3553,169 +4004,7 @@ export function createDefaultMobileMcpUploadDriver(
           'Tombol terbitkan tidak ditemukan sebelum konten dikirim',
         )
       }
-      const pubCoord =
-        publishButton.x !== undefined && publishButton.y !== undefined
-          ? `@${publishButton.x},${publishButton.y}`
-          : ''
-
-      // Irreversible side-effect boundary: once this tap is dispatched, never classify as retryable failure.
-      publishTapped = true
-      const { result: publishTap, modeTag } = await tapPublishButton(
-        job.deviceSerial,
-        publishButton,
-        platformBehavior,
-        signal,
-      )
-      trace.push(
-        `publish:${publishButton.identifier || publishButton.text || publishButton.label}${pubCoord}${modeTag}`,
-      )
-      if (publishTap.isError) {
-        return withScreenshot(
-          'uncertain',
-          'publish_outcome_uncertain',
-          'Tombol terbitkan sudah disentuh namun respons HP tidak pasti — cek aplikasi di HP sebelum kirim ulang',
-        )
-      }
-
-      const configuredPostWaitMs =
-        platformBehavior?.postPublishWaitMs ?? (job.platform === 'shopee' ? 3500 : undefined)
-      if (configuredPostWaitMs !== undefined && stepDelayMs > 0) {
-        await waitAtLeast(configuredPostWaitMs, signal)
-      } else {
-        await stepPause(signal)
-      }
-      const shopeePostPublishDumpRecovery =
-        job.platform === 'shopee' && allowDumpUiRecoverySwipe
-          ? async (attempt: number) => {
-              trace.push(`shopee_post_publish_escape:swipe_${attempt + 1}`)
-              await invokeTool(
-                job.deviceSerial,
-                'mobile_swipe_on_screen',
-                { direction: 'up' },
-                signal,
-              ).catch(() => {})
-              await (stepDelayMs > 0 ? waitAtLeast(2000, signal) : stepPause(signal))
-            }
-          : undefined
-      let afterElements = await inspectScreen(job.deviceSerial, signal, shopeePostPublishDumpRecovery)
-      if (
-        job.platform === 'instagram' &&
-        !afterElements.some((element) => IN_PROGRESS_UPLOAD_PATTERN.test(elementHaystack(element))) &&
-        !afterElements.some((element) =>
-          /com\.instagram\.android:id\/(?:feed_tab|clips_tab|profile_tab|search_tab|clips_viewer_view_pager)\b/i.test(
-            element.identifier,
-          ),
-        )
-      ) {
-        const finalShareBtn = afterElements.find(
-          (element) =>
-            isTappable(element) &&
-            !/save_draft|row_feed_button_share|direct_share|clips_ufi|ufi_/i.test(element.identifier) &&
-            /^(?:share|bagikan|terbitkan)$/i.test(element.text.trim() || element.label.trim()),
-        )
-        if (finalShareBtn) {
-          const shareTap = await tapElement(job.deviceSerial, finalShareBtn, signal)
-          if (shareTap.isError) {
-            return withScreenshot(
-              'uncertain',
-              'publish_outcome_uncertain',
-              'Tombol lanjut terbitkan Instagram sudah disentuh namun konfirmasi Share akhir gagal ditekan — cek profil HP sebelum kirim ulang',
-            )
-          }
-          await stepPause(signal)
-          afterElements = await inspectScreen(job.deviceSerial, signal)
-        }
-      }
-      if (afterElements.some((element) => UPLOAD_ERROR_PATTERNS.some((p) => p.test(elementHaystack(element))))) {
-        return withScreenshot(
-          'uncertain',
-          'publish_outcome_uncertain',
-          'Aplikasi melaporkan kendala setelah tombol terbitkan ditekan — periksa profil HP sebelum kirim ulang',
-        )
-      }
-
-      let confirmedBySignal = afterElements.some((element) =>
-        SUCCESS_PATTERNS.some((p) => p.test(elementHaystack(element))),
-      )
-      let publishStillVisible = Boolean(findPublishButton(afterElements, job.platform, calibration))
-      const configuredRecheckMs =
-        platformBehavior?.postPublishRecheckWaitMs ?? (job.platform === 'shopee' ? 2500 : undefined)
-      if (configuredRecheckMs !== undefined && stepDelayMs > 0 && !confirmedBySignal && publishStillVisible) {
-        await waitAtLeast(configuredRecheckMs, signal)
-        afterElements = await inspectScreen(job.deviceSerial, signal, shopeePostPublishDumpRecovery)
-        if (afterElements.some((element) => UPLOAD_ERROR_PATTERNS.some((p) => p.test(elementHaystack(element))))) {
-          return withScreenshot(
-            'uncertain',
-            'publish_outcome_uncertain',
-            'Aplikasi melaporkan kendala setelah tombol terbitkan ditekan — periksa profil HP sebelum kirim ulang',
-          )
-        }
-        confirmedBySignal = afterElements.some((element) =>
-          SUCCESS_PATTERNS.some((p) => p.test(elementHaystack(element))),
-        )
-        publishStillVisible = Boolean(findPublishButton(afterElements, job.platform, calibration))
-      }
-      if (!confirmedBySignal && publishStillVisible) {
-        const diag = await collectPostPublishDiagnostic(job.deviceSerial, afterElements, signal)
-        if (diag) trace.push(`diag:${diag}`)
-        return withScreenshot(
-          'uncertain',
-          'publish_outcome_uncertain',
-          'Tombol terbitkan masih terlihat setelah ditekan — verifikasi status unggahan di HP',
-        )
-      }
-      if (!confirmedBySignal) {
-        const postPublishAnomaly = detectPostPublishAnomaly(
-          afterElements,
-          resolvePlatformPackages(job.platform, calibration),
-        )
-        if (postPublishAnomaly) {
-          trace.push(`post_publish_guard:${postPublishAnomaly.reason}`)
-          const diag = await collectPostPublishDiagnostic(job.deviceSerial, afterElements, signal)
-          if (diag) trace.push(`diag:${diag}`)
-          return withScreenshot(
-            'uncertain',
-            'publish_outcome_uncertain',
-            postPublishAnomaly.message,
-          )
-        }
-      }
-
-      const publishedUrl = await capturePublishedPermalink(
-        job.deviceSerial,
-        job.platform,
-        job.expectedUsername,
-        afterElements,
-        confirmedBySignal,
-        signal,
-        calibration,
-      )
-
-      let commentOutcome: PlatformSelfCommentOutcome | undefined
-      const bundledComment = job.commentText?.trim() ?? ''
-      if ((job.platform === 'facebook' || job.platform === 'instagram') && bundledComment.length > 0) {
-        commentOutcome = await postSelfCommentOnPost({
-          serial: job.deviceSerial,
-          platform: job.platform,
-          expectedUsername: job.expectedUsername,
-          targetPostUrl: publishedUrl,
-          commentText: bundledComment,
-          currentElements: afterElements,
-          reopenUrlFirst: publishedUrl !== canonicalProfileUrl(job.platform, job.expectedUsername),
-          calibration,
-          signal,
-        })
-      }
-
-      await resetToHomeScreen(job.deviceSerial, signal)
-
-      return {
-        outcome: 'published',
-        publishedUrl,
-        publishedAt: new Date().toISOString(),
-        ...(cartAttached ? { cartAttached: true } : {}),
-        ...(commentOutcome ? { commentOutcome } : {}),
-      }
+      return await publishAndConfirm(publishButton, cartAttached)
     } catch (error) {
       if (publishTapped) {
         return withScreenshot(
@@ -3786,7 +4075,7 @@ export function parseCompactMetricCount(raw: string): number | null {
   return Math.round(value)
 }
 
-function extractLabeledCount(text: string, labelPattern: RegExp): number | null {
+export function extractLabeledCount(text: string, labelPattern: RegExp): number | null {
   const before = text.match(
     new RegExp(
       `(\\d+(?:[.,]\\d+)*\\s*(?:rb|ribu|jt|juta|k|m|b)?)\\s*(?:${labelPattern.source})`,

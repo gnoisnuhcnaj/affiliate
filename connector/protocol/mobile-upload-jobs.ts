@@ -1,5 +1,12 @@
 import { z } from 'zod'
 import { mobileCalibrationConfigSchema } from './mobile-calibration'
+import {
+  completeFlowPreparationRequestSchema,
+  completeFlowRunRequestSchema,
+  getUploadFlowRequestSchema,
+  pollDueFlowRunsRequestSchema,
+  reportFlowStepRequestSchema,
+} from './mobile-flow'
 
 export const MOBILE_UPLOAD_LEASE_MS = 180_000
 export const MOBILE_UPLOAD_LEASE_GRACE_MS = 30_000
@@ -43,6 +50,8 @@ export type ClaimedMobileUploadJob = z.infer<typeof claimedMobileUploadJobSchema
 
 export const deviceTelemetryItemSchema = z.strictObject({
   serial: serialSchema,
+  /** Known once the phone allowed this PC; replaces the placeholder it was first listed with. */
+  name: z.string().trim().min(1).max(100).optional(),
   batteryPercent: z.number().int().min(0).max(100).nullable().optional(),
   freeStorageMb: z.number().int().min(0).max(10_000_000).nullable().optional(),
   screenLocked: z.boolean().nullable().optional(),
@@ -178,6 +187,11 @@ export const mobileUploadJobRequestSchema = z.discriminatedUnion('action', [
   completeMetricsSyncRequestSchema,
   pollDueAccountChecksRequestSchema,
   completeAccountCheckRequestSchema,
+  pollDueFlowRunsRequestSchema,
+  reportFlowStepRequestSchema,
+  completeFlowRunRequestSchema,
+  completeFlowPreparationRequestSchema,
+  getUploadFlowRequestSchema,
 ])
 
 export type MobileUploadJobRequest = z.infer<typeof mobileUploadJobRequestSchema>

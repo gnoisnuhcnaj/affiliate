@@ -10,7 +10,7 @@ import { useCreatorSpaceEvents } from '@/hooks/use-creator-space-events'
 import { CreatorSpaceSubmitFeedback, CREATOR_SPACE_SUBMIT_SUCCESS_DIALOG_CLASS, type CreatorSpaceSubmitFeedbackStatus } from './creator-space-submit-feedback'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Field, FieldGroup, FieldLabel, FieldError } from '@/components/ui/field'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -149,15 +149,14 @@ export function CreatorSpacePortal({ name }: { name: string; preferenceUserId?: 
       onOpenNewSubmission={openNewSubmission}
       onEdit={edit}
     />
-    <Dialog open={open} onOpenChange={handleDialogOpenChange}><DialogContent showCloseButton={!saving} className={cn('max-h-[90dvh] overflow-y-auto motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none', submitStatus === 'success' && CREATOR_SPACE_SUBMIT_SUCCESS_DIALOG_CLASS)}><DialogHeader className={submitStatusVisible ? 'sr-only' : undefined}><DialogTitle>{editing ? 'Edit Content' : 'New Content'}</DialogTitle></DialogHeader>{submitStatusVisible ? <CreatorSpaceSubmitFeedback status={submitStatus} errorMessage={submitError} /> : <FieldGroup>
-      <FieldGroup className="grid grid-cols-2 items-start gap-3">
+    <Dialog open={open} onOpenChange={handleDialogOpenChange}><DialogContent showCloseButton={!saving} className={cn('motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none', submitStatus === 'success' && CREATOR_SPACE_SUBMIT_SUCCESS_DIALOG_CLASS)}><DialogHeader className={submitStatusVisible ? 'sr-only' : undefined}><DialogTitle>{editing ? 'Edit Content' : 'New Content'}</DialogTitle></DialogHeader>{submitStatusVisible ? <CreatorSpaceSubmitFeedback status={submitStatus} errorMessage={submitError} /> : <FieldGroup>
+      <FieldGroup>
         <Field className="min-w-0" data-invalid={attempted && !brand}><FieldLabel>Brand</FieldLabel><Select value={brand} onValueChange={setBrand}><SelectTrigger className="w-full min-w-0" aria-invalid={attempted && !brand}><SelectValue placeholder="Pilih brand" /></SelectTrigger><SelectContent><SelectGroup>{brands.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectGroup></SelectContent></Select>{attempted && !brand && <FieldError>Brand wajib dipilih.</FieldError>}</Field>
         <Field className="min-w-0"><FieldLabel htmlFor="submission-auto-format">Format</FieldLabel><Input id="submission-auto-format" disabled placeholder="Auto" value={mediaFormat === 'single_photo' ? 'Single Photo' : mediaFormat === 'reel' ? 'Reel' : mediaFormat === 'carousel' ? 'Carousel' : ''} /></Field>
       </FieldGroup>
       <CreatorSpaceMediaLinkFields format={mediaFormat} automatic links={mediaLinks} attempted={attempted} onLinksChange={setMediaLinks} validation={linkValidation.states} changedSlides={changedSlides} />
       {previousLinks && <p className="text-sm text-muted-foreground">Ganti hanya link slide yang perlu direvisi dengan file Drive baru. Minimal satu link harus berubah; jangan menimpa file lama.</p>}
-      <div className="flex justify-end gap-2"><Button disabled={saving || !brand || !!driveError || !linkValidation.allValid || revisionUnchanged} onClick={() => { void submit() }}>{saving ? 'Mengirim…' : retryAvailable ? 'Retry' : 'Kirim'}</Button></div>
-    </FieldGroup>}</DialogContent></Dialog>
-    <Dialog open={history !== null} onOpenChange={(next) => { if (!next) setHistory(null) }}><DialogContent className={cn(theme.space, 'max-h-[85dvh] overflow-y-auto p-6 motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none sm:max-w-3xl sm:p-8')}><DialogHeader><DialogTitle>Riwayat Kiriman</DialogTitle></DialogHeader>{history && <CreatorSpaceHistoryTimeline history={history} />}</DialogContent></Dialog>
+    </FieldGroup>}{!submitStatusVisible && <DialogFooter><Button disabled={saving || !brand || !!driveError || !linkValidation.allValid || revisionUnchanged} onClick={() => { void submit() }}>{saving ? 'Mengirim…' : retryAvailable ? 'Retry' : 'Kirim'}</Button></DialogFooter>}</DialogContent></Dialog>
+    <Dialog open={history !== null} onOpenChange={(next) => { if (!next) setHistory(null) }}><DialogContent className={cn(theme.space, 'motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none sm:max-w-3xl')}><DialogHeader><DialogTitle>Riwayat Kiriman</DialogTitle></DialogHeader>{history && <CreatorSpaceHistoryTimeline history={history} />}</DialogContent></Dialog>
   </div>
 }

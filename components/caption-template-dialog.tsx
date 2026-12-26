@@ -10,6 +10,7 @@ import {
   DialogContent,
   DialogDescription,
   DialogFooter,
+  DialogHeader,
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
@@ -67,11 +68,13 @@ export function CaptionTemplateDialog({ captionTemplate }: { captionTemplate: st
         <Button variant="outline">Template Caption</Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-[520px]">
+        <DialogHeader>
         <DialogTitle>Template Caption Agent</DialogTitle>
         <DialogDescription>
           Dipakai untuk setiap komentar yang disebarkan agent. Placeholder diganti otomatis dari produk Content yang
           diposting.
         </DialogDescription>
+        </DialogHeader>
 
         <FieldGroup>
           <Field data-invalid={templateField.invalid(invalid, attempted)}>
@@ -92,7 +95,7 @@ export function CaptionTemplateDialog({ captionTemplate }: { captionTemplate: st
 
           <Field>
             <FieldLabel>Contoh hasil</FieldLabel>
-            <p className="rounded-md bg-muted px-3 py-2 text-sm">
+            <p className="text-base sm:text-[15px]">
               {value.replaceAll('{produk}', PREVIEW_PRODUCTS).replaceAll('{link}', PREVIEW_LINK) || '—'}
             </p>
           </Field>

@@ -7,6 +7,7 @@ import {
   DialogContent,
   DialogDescription,
   DialogFooter,
+  DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
@@ -141,6 +142,7 @@ export function TikTokCartDialog({
       <DialogContent className="z-[60]">
         {/* The logo names the shop the record is about, so it sits with the
             title rather than inside a field. */}
+        <DialogHeader>
         <DialogTitle className="flex items-center gap-2">
           {logo && (
             // eslint-disable-next-line @next/next/no-img-element
@@ -154,18 +156,14 @@ export function TikTokCartDialog({
         <DialogDescription className="sr-only">
           Menandai produk yang sudah dimasukkan ke keranjang TikTok.
         </DialogDescription>
-
-        {/* The same empty line the Manual dialog puts here. The `sr-only`
-            description is invisible to the eye, so without it the first field
-            reads as the title's label. */}
-        <div className="h-2" aria-hidden />
+        </DialogHeader>
 
         <FieldGroup>
           {/* READ-ONLY, deliberately: the publication is a fact already
               recorded elsewhere. */}
           <Field>
             <FieldLabel htmlFor="cart-link-ro">Link TikTok</FieldLabel>
-            <p id="cart-link-ro" className="truncate text-sm text-muted-foreground">
+            <p id="cart-link-ro" className="settings-value block! truncate leading-13">
               {publication.linkUpload || '—'}
             </p>
           </Field>
@@ -188,7 +186,7 @@ export function TikTokCartDialog({
               <FieldLabel htmlFor="cart-date-ro">Tanggal</FieldLabel>
               {/* `aria-disabled` alongside, so the fact reaches assistive tech
                   and not only the mouse. */}
-              <div className="pointer-events-none" aria-disabled>
+              <div className="settings-value pointer-events-none" aria-disabled>
                 <MonthYearPicker
                   id="cart-date-ro"
                   date={selectedDate}
@@ -201,9 +199,9 @@ export function TikTokCartDialog({
             </Field>
             <Field>
               <FieldLabel>Jam</FieldLabel>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="settings-value">
                 <Select value={hourValue} onValueChange={() => {}} disabled>
-                  <SelectTrigger id="cart-hour-ro" aria-label="Jam" className="w-16">
+                  <SelectTrigger id="cart-hour-ro" aria-label="Jam" >
                     <SelectValue placeholder="--" />
                   </SelectTrigger>
                   <SelectContent
@@ -224,7 +222,7 @@ export function TikTokCartDialog({
                   </SelectContent>
                 </Select>
                 <Select value={minuteValue} onValueChange={() => {}} disabled>
-                  <SelectTrigger id="cart-minute-ro" aria-label="Menit" className="w-16">
+                  <SelectTrigger id="cart-minute-ro" aria-label="Menit" >
                     <SelectValue placeholder="--" />
                   </SelectTrigger>
                   <SelectContent

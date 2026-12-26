@@ -9,7 +9,7 @@ memperbaikinya saat ini adalah mengedit `.env` lalu restart. Itu sebab fitur ini
 
 **Blocked by:** 01
 
-**Status:** todo
+**Status:** superseded (2026-12-24) — ADR-0035/0036, nama jadi automate-tools
 
 - [ ] `lib/engines/credentials.ts` mengikuti pola `lib/settings.ts` (`onConflictDoUpdate`)
 - [ ] Urutan baca **DB → env**; env kedua supaya deployment yang belum pernah menyentuh UI tidak
@@ -30,3 +30,7 @@ memperbaikinya saat ini adalah mengedit `.env` lalu restart. Itu sebab fitur ini
 Base URL tidak punya key sendiri di v1 — `POSTNIFY_API_URL` sudah menutup kebutuhan self-hosting,
 dan kunci kedua untuk deployment hipotetis adalah keputusan yang harus diambil saat ada yang
 benar-benar mendeploy, bukan sekarang.
+
+## Comments
+
+- 2026-12-24: kunci terenkripsi di `lib/automate-tools/credentials.ts` (ADR-0036). Dicocokkan dengan kode; kriteria di atas tidak diuji ulang satu per satu.

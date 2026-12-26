@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, ne, or, isNull, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
 import { accounts, unggahanMetrics, unggahans } from '@/db/schema'
+import type { PlatformPerformance } from './workspace-overview'
 
 export type MetricSource = 'agent' | 'manual' | 'buffer'
 type Metrics = Record<string, number>
@@ -50,6 +51,34 @@ export async function recordSnapshot(
     }).where(eq(unggahans.id, unggahanId))
     return { delta }
   })
+}
+
+function numericMetrics(value: unknown): Metrics {
+  if (!value || typeof value !== 'object') return {}
+  return Object.fromEntries(
+    Object.entries(value).filter((entry): entry is [string, number] => Number.isFinite(entry[1])),
+  )
+}
+
+/** Latest measurement of every measured publication of one Content. */
+export async function listContentPerformance(db: DbConnection, contentId: string): Promise<PlatformPerformance[]> {
+  const rows = await db
+    .select({
+      platform: unggahans.platform,
+      latestMetrics: unggahans.latestMetrics,
+      latestDelta: unggahans.latestDelta,
+      measuredAt: unggahans.latestMeasuredAt,
+    })
+    .from(unggahans)
+    .where(eq(unggahans.contentId, contentId))
+  return rows
+    .map((row) => ({
+      platform: row.platform,
+      metrics: numericMetrics(row.latestMetrics),
+      delta: numericMetrics(row.latestDelta),
+      measuredAt: row.measuredAt,
+    }))
+    .filter((row) => Object.keys(row.metrics).length > 0)
 }
 
 /** Mark unggahan as awaiting an agent measurement. */

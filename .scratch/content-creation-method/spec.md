@@ -1,6 +1,6 @@
 # Metode Creation pada Content
 
-Status: draft
+Status: resolved (2026-12-24)
 
 Setiap item di library `/content` membawa **metode creation** — bagaimana aset
 itu dibuat: `AI Generate`, `Re-edit Asset`, atau `Self Shoot`.
@@ -42,3 +42,7 @@ terhadap NULL.
 - Menghapus metode tidak didukung — PATCH menolak string kosong. Sekali terisi,
   nilainya diganti, bukan dikosongkan.
 - Tidak ada riwayat perubahan metode (satu kolom, overwrite).
+
+## Comments
+
+- 2026-12-24: semua tiket (01–04) selesai. Dicocokkan dengan kode; kriteria di atas tidak diuji ulang satu per satu.

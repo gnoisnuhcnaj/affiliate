@@ -24,6 +24,7 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
@@ -421,20 +422,8 @@ export function AgentAiPanel() {
       >
         <SheetContent
           side="right"
-          className="flex w-full flex-col gap-0 overflow-y-auto p-6 data-[side=right]:w-full data-[side=right]:sm:max-w-xl"
+          className="flex w-full flex-col gap-0 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-xl"
         >
-          <SheetHeader className="sr-only">
-            <SheetTitle>
-              {selectedItem?.kind === 'profile'
-                ? selectedItem.profile.clientName
-                : (selectedItem?.grant.clientName ?? 'Detail Agent AI')}
-            </SheetTitle>
-            <SheetDescription>
-              Pengaturan batas hak akses Data Website, Computer &amp; Mobile Phone, serta masa
-              berlaku Agent AI.
-            </SheetDescription>
-          </SheetHeader>
-
           {selectedItem?.kind === 'profile' && (
             <ProfileGrantSheetBody
               profile={selectedItem.profile}
@@ -678,14 +667,14 @@ function AgentPermissionsEditor({
   return (
     <div className="flex flex-col gap-5">
       <section className="flex flex-col gap-3">
-        <div className="flex items-center justify-between gap-2">
-          <h4 className="text-sm leading-5 font-medium text-foreground">Data Website</h4>
+        <div className="flex items-center justify-between gap-2 pr-4">
+          <h4 className="px-4 text-sm leading-5 font-medium text-muted-foreground">Data Website</h4>
           <span className="text-xs leading-4 text-muted-foreground tabular-nums">
             {activeWebCount} dari {WEBSITE_PERMISSION_MODULES.length} aktif
           </span>
         </div>
 
-        <div className="divide-y overflow-hidden rounded-xl border bg-card">
+        <div className="divide-y overflow-hidden rounded-[1.625rem] border bg-card dark:bg-muted/70">
           {WEBSITE_PERMISSION_MODULES.map((mod) => {
             const current = permissions.websiteModules[mod.key]
             return (
@@ -693,7 +682,7 @@ function AgentPermissionsEditor({
                 key={mod.key}
                 className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
               >
-                <div className="flex min-w-0 flex-1 flex-col gap-0">
+                <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0">
                   <span className="text-sm leading-5 font-medium text-foreground">{mod.label}</span>
                   <span className="text-xs leading-4 text-muted-foreground">{mod.hint}</span>
                 </div>
@@ -738,11 +727,11 @@ function AgentPermissionsEditor({
       </section>
 
       <section className="flex flex-col gap-3">
-        <h4 className="text-sm leading-5 font-medium text-foreground">
+        <h4 className="px-4 text-sm leading-5 font-medium text-muted-foreground">
           Computer &amp; Mobile Phone
         </h4>
 
-        <div className="divide-y overflow-hidden rounded-xl border bg-card">
+        <div className="divide-y overflow-hidden rounded-[1.625rem] border bg-card dark:bg-muted/70">
           <div className="flex items-center justify-between gap-4 px-4 py-3">
             <div className="flex min-w-0 flex-1 flex-col gap-0">
               <span className="text-sm leading-5 font-medium text-foreground">
@@ -824,7 +813,7 @@ function AgentPermissionsEditor({
               </div>
 
               {permissions.devices.scope === 'selected' && (
-                <div className="divide-y overflow-hidden rounded-xl border bg-card">
+                <div className="divide-y overflow-hidden rounded-[1.625rem] border bg-card dark:bg-muted/70">
                   {availablePhones.length === 0 ? (
                     <p className="px-3 py-3 text-xs leading-4 text-muted-foreground">
                       Belum ada Mobile Phone terdaftar di tab Devices.
@@ -872,8 +861,8 @@ function AgentPermissionsEditor({
       </section>
 
       <section className="flex flex-col gap-3">
-        <h4 className="text-sm leading-5 font-medium text-foreground">Masa Berlaku</h4>
-        <div className="flex items-center justify-between gap-4 rounded-xl border bg-card px-4 py-3">
+        <h4 className="px-4 text-sm leading-5 font-medium text-muted-foreground">Masa Berlaku</h4>
+        <div className="flex items-center justify-between gap-4 rounded-[1.625rem] border bg-card dark:bg-muted/70 px-4 py-3">
           <div className="flex min-w-0 flex-1 flex-col gap-0">
             <span className="text-sm leading-5 font-medium text-foreground">
               Durasi Izin Akses
@@ -940,8 +929,15 @@ function ProfileGrantSheetBody({
   }
 
   return (
-    <div className="flex w-full min-w-0 grow shrink-0 flex-col gap-6">
-      <div className="flex min-w-0 items-center gap-3 pr-8">
+    <div className="flex w-full min-w-0 grow shrink-0 flex-col gap-6 px-5 pb-5">
+      <SheetHeader className="-mx-5 -mb-3 flex-row items-center justify-start gap-3">
+        <div className="sr-only">
+          <SheetTitle>{profile.clientName}</SheetTitle>
+          <SheetDescription>
+            Pengaturan batas hak akses Data Website, Computer &amp; Mobile Phone, serta masa
+            berlaku Agent AI.
+          </SheetDescription>
+        </div>
         <AgentBrandTile clientKind={profile.clientKind} size="default" />
         <div className="flex min-w-0 flex-col gap-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -959,7 +955,7 @@ function ProfileGrantSheetBody({
           </div>
           <p className="text-sm leading-5 text-muted-foreground">Agent AI</p>
         </div>
-      </div>
+      </SheetHeader>
 
       <AgentPermissionsEditor
         permissions={profile.permissions}
@@ -969,12 +965,12 @@ function ProfileGrantSheetBody({
         onDurationChange={(next) => onUpdate({ durationValue: next })}
       />
 
-      <div className="mt-auto border-t border-border/60 pt-4">
+      <div className="mt-auto pt-4">
         <Button
           type="button"
           variant="destructive"
           disabled={busy}
-          className="h-10 w-full rounded-xl"
+          className="h-12 w-full rounded-full text-base sm:text-[15px]"
           onClick={() => setRevokeOpen(true)}
         >
           Cabut Akses
@@ -1022,8 +1018,12 @@ function OauthGrantSheetBody({
   const clientKind = inferAgentClientKind(grant.clientName)
 
   return (
-    <div className="flex w-full min-w-0 grow shrink-0 flex-col gap-6">
-      <div className="flex min-w-0 items-center gap-3 pr-8">
+    <div className="flex w-full min-w-0 grow shrink-0 flex-col gap-6 px-5 pb-5">
+      <SheetHeader className="-mx-5 -mb-3 flex-row items-center justify-start gap-3">
+        <div className="sr-only">
+          <SheetTitle>{grant.clientName}</SheetTitle>
+          <SheetDescription>Ringkasan izin sesi OAuth Agent AI.</SheetDescription>
+        </div>
         <AgentBrandTile clientKind={clientKind} size="default" />
         <div className="flex min-w-0 flex-col gap-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -1038,13 +1038,13 @@ function OauthGrantSheetBody({
           </div>
           <p className="text-sm leading-5 text-muted-foreground">Agent AI · Sesi OAuth</p>
         </div>
-      </div>
+      </SheetHeader>
 
       <section className="flex flex-col gap-3">
-        <h4 className="text-sm leading-5 font-medium text-foreground">
+        <h4 className="px-4 text-sm leading-5 font-medium text-muted-foreground">
           Ringkasan Izin Sesi OAuth
         </h4>
-        <div className="divide-y overflow-hidden rounded-xl border bg-card text-sm leading-5">
+        <div className="divide-y overflow-hidden rounded-[1.625rem] border bg-card dark:bg-muted/70 text-sm leading-5">
           <div className="flex items-center justify-between gap-4 px-4 py-3">
             <span className="text-muted-foreground">Hak Perangkat</span>
             <span className="font-medium text-foreground">
@@ -1066,12 +1066,12 @@ function OauthGrantSheetBody({
         </div>
       </section>
 
-      <div className="mt-auto border-t border-border/60 pt-4">
+      <div className="mt-auto pt-4">
         <Button
           type="button"
           variant="destructive"
           disabled={busy}
-          className="h-10 w-full rounded-xl"
+          className="h-12 w-full rounded-full text-base sm:text-[15px]"
           onClick={() => setRevokeOpen(true)}
         >
           Cabut Akses
@@ -1176,20 +1176,20 @@ function ConnectAgentDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleDialogOpenChange}>
-      <DialogContent className="max-h-[90vh] min-w-0 overflow-y-auto p-6 sm:max-w-xl">
+      <DialogContent className="sm:max-w-xl">
         {createdResult ? (
           <div className="flex min-w-0 flex-col gap-5">
-            <DialogHeader className="gap-1 text-left">
-              <DialogTitle className="text-lg leading-7 font-semibold tracking-tight">
+            <DialogHeader>
+              <DialogTitle>
                 Koneksi {createdResult.profile.clientName} Siap Dipakai
               </DialogTitle>
-              <DialogDescription className="text-sm leading-5">
+              <DialogDescription>
                 Salin alamat/perintah di bawah sekarang — URL koneksi ini hanya ditampilkan satu
                 kali di dialog ini demi keamanan.
               </DialogDescription>
             </DialogHeader>
 
-            <div className="flex flex-col gap-2 rounded-xl border border-success/30 bg-success/5 p-4">
+            <div className="flex flex-col gap-2 rounded-[1.625rem] border border-success/30 bg-success/5 p-4">
               <span className="text-xs leading-4 font-semibold text-foreground">
                 Ringkasan Hak Akses Aktif
               </span>
@@ -1276,32 +1276,32 @@ function ConnectAgentDialog({
                 </div>
               )}
 
-            <div className="flex justify-end pt-1">
-              <Button type="button" size="sm" onClick={() => handleDialogOpenChange(false)}>
+            <DialogFooter>
+              <Button type="button" onClick={() => handleDialogOpenChange(false)}>
                 Selesai
               </Button>
-            </div>
+            </DialogFooter>
           </div>
         ) : (
           <form noValidate onSubmit={(e) => void handleSubmit(e)} className="flex min-w-0 flex-col gap-5">
-            <DialogHeader className="gap-1 text-left">
-              <DialogTitle className="text-lg leading-7 font-semibold tracking-tight">
+            <DialogHeader>
+              <DialogTitle>
                 Hubungkan Agent AI
               </DialogTitle>
-              <DialogDescription className="text-sm leading-5">
+              <DialogDescription>
                 Pilih modul website, izin perangkat, dan masa berlaku sebelum membuat URL koneksi
                 Agent.
               </DialogDescription>
             </DialogHeader>
 
-            <FieldGroup className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <FieldGroup>
               <Field className="gap-2">
                 <FieldLabel htmlFor="agent-client-select">Aplikasi Agent</FieldLabel>
                 <Select
                   value={clientKind}
                   onValueChange={(v) => setClientKind(v as AgentClientKind)}
                 >
-                  <SelectTrigger id="agent-client-select" className="h-10 w-full text-sm">
+                  <SelectTrigger id="agent-client-select" className="w-full">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -1315,13 +1315,12 @@ function ConnectAgentDialog({
               </Field>
 
               <Field className="gap-2">
-                <FieldLabel htmlFor="agent-label-input">Keterangan (Opsional)</FieldLabel>
+                <FieldLabel htmlFor="agent-label-input">Keterangan (opsional)</FieldLabel>
                 <Input
                   id="agent-label-input"
                   value={label}
                   onChange={(e) => setLabel(e.target.value)}
                   placeholder="Contoh: Riset Produk"
-                  className="h-10 text-sm"
                 />
               </Field>
             </FieldGroup>
@@ -1343,21 +1342,20 @@ function ConnectAgentDialog({
               <FieldError>Pilih minimal 1 Mobile Phone yang diizinkan.</FieldError>
             )}
 
-            <div className="flex justify-end gap-2 pt-1">
+            <DialogFooter>
               <Button
                 type="button"
                 variant="outline"
-                size="sm"
                 disabled={busy}
                 onClick={() => handleDialogOpenChange(false)}
               >
                 Batal
               </Button>
-              <Button type="submit" size="sm" disabled={busy}>
+              <Button type="submit" disabled={busy}>
                 <Check aria-hidden="true" />
                 {busy ? 'Membuat…' : 'Buat & Salin Koneksi Agent'}
               </Button>
-            </div>
+            </DialogFooter>
           </form>
         )}
       </DialogContent>

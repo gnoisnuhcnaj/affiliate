@@ -2,11 +2,13 @@ import { createHash } from 'node:crypto'
 import { access, mkdir, mkdtemp, readFile, rm, utimes } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { and, eq } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   accounts,
   autoSchedulePublications,
+  autoScheduleStages,
   contentSlides,
   contents,
   iamApplications,
@@ -123,12 +125,6 @@ async function seedBridgeAndScheduledCarousel(db: TestDb) {
     filename: photoKey,
     accountUsername: 'sliceoflivou',
   })
-  await db.insert(contentSlides).values({
-    id: 'slide-2',
-    contentId: 'content-carousel',
-    filename: videoKey,
-    position: 2,
-  })
   await db.insert(autoSchedulePublications).values({
     id: 'pub-carousel',
     contentId: 'content-carousel',
@@ -142,6 +138,22 @@ async function seedBridgeAndScheduledCarousel(db: TestDb) {
   if (!queueId) throw new Error('Expected queue row')
   const scheduled = await dispatchQueueMain(db, queueId, 1, '2099-11-03T09:00:00+07:00')
   if (!scheduled.ok) throw new Error(scheduled.error)
+
+  // New carousels are refused for phones; the media bridge must still serve multi-file snapshots.
+  await db.insert(contentSlides).values({
+    id: 'slide-2',
+    contentId: 'content-carousel',
+    filename: videoKey,
+    position: 2,
+  })
+  const [stage] = await db
+    .select()
+    .from(autoScheduleStages)
+    .where(and(eq(autoScheduleStages.queueId, queueId), eq(autoScheduleStages.kind, 'main')))
+  await db
+    .update(autoScheduleStages)
+    .set({ submissionSnapshot: { ...stage!.submissionSnapshot!, mediaKeys: [photoKey, videoKey] } })
+    .where(eq(autoScheduleStages.id, stage!.id))
 
   return { tokenA, tokenB, queueId, photoKey, videoKey, serialA: 'ANDROID-SERIAL-A' }
 }

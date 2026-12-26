@@ -40,6 +40,9 @@ tanpa saran pindah tab. Status tiap platform memang hidup di tab Auto Schedule, 
 pembaca ke sana hanya untuk menemukan bahwa tab ini belum jadi adalah perpindahan
 yang membuang satu klik. Selama masa itu jawabannya adalah memindai chip di panel kiri.
 
+Diperbarui 2026-12-25: tab Overview sudah terisi (ADR-0096), tetapi menjawab per Content. Filter
+seluruh library tetap ditunda.
+
 Dua alternatif ditolak dengan sadar:
 
 - **Urutkan yang perlu tindakan lebih dulu** — ditolak karena urutan yang berubah sendiri

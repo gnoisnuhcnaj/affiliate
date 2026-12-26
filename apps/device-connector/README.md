@@ -4,7 +4,8 @@ Unified Windows tray connector for pairing a single physical Android device with
 
 ## Build Profiles & Safety Boundaries
 
-- **Customer / Status-only (`pnpm bundle:customer` → `dist-customer/main.cjs`, `customer-builder.json`)**:
+- **Customer installer (`pnpm pack:customer`, `customer-builder.json`)** ships the complete app from `dist-native-control` and must be signed (ADR-0100). `CONNECTOR_ORIGIN` sets the website it belongs to at bundle time.
+- **Status-only bundle (`pnpm bundle:customer` → `dist-customer/main.cjs`)**, no longer shipped to customers:
   - Compiles `CUSTOMER_STATUS_BUILD=true`, completely stripping native control out of the bundle.
   - Restricted strictly to `https://affiliate.livougroup.com` status reporting.
 - **Unified Internal / Native Control (`pnpm bundle` → `dist/main.cjs`, `pnpm bundle:native-control` → `dist-native-control/main.cjs`)**:
@@ -14,9 +15,10 @@ Unified Windows tray connector for pairing a single physical Android device with
 
 ## System Tray Flow
 
-1. **Hubungkan Perangkat (Pairing)...** — Automatically checks cached/local Google Platform-Tools or downloads official verified `adb.exe` via `managed-adb.mjs` (with manual `adb.exe` fallback if offline), pairs an authorized physical Android via downloaded one-time pairing JSON (supporting multiple plugged-in phones without unplugging cables), stores the machine token with Windows DPAPI, and on internal builds automatically transitions into Plug-and-Play Kontrol Agent + Auto Upload.
-2. **Aktifkan Kontrol Agent / Matikan Kontrol Agent** (internal unified builds only) — Unified manual pause/resume override for the co-hosted Kontrol Agent + Multi-HP Auto Upload session. Clicking **Matikan Kontrol Agent** pauses plug-and-play auto-reconnect until resumed; clicking **Aktifkan Kontrol Agent** resumes immediately without popups.
-3. **Diagnosis USB** — Runs `adb devices -l` safely (`shell: false`, bounded output) and reports device counts only (no serials or raw output).
+0. **Hubungkan ke website** (first start, ADR-0100) — Opens `/connect-pc` in the browser with a connection ID and the hash of a one-use code, shows the matching six digits, waits for approval, prepares Platform-Tools without questions, and starts watching USB. While no phone is usable it still reports the PC and any phone waiting for permission.
+1. **Bantuan → Pakai berkas pairing...** (older path) — Automatically checks cached/local Google Platform-Tools or downloads official verified `adb.exe` via `managed-adb.mjs` (with manual `adb.exe` fallback if offline), pairs an authorized physical Android via downloaded one-time pairing JSON (supporting multiple plugged-in phones without unplugging cables), stores the machine token with Windows DPAPI, and on internal builds automatically transitions into Plug-and-Play Kontrol Agent + Auto Upload.
+2. **Lanjutkan / Jeda** — Unified manual pause/resume override for the co-hosted Kontrol Agent + Multi-HP Auto Upload session. Clicking **Jeda** pauses plug-and-play auto-reconnect until resumed; clicking **Lanjutkan** resumes immediately without popups.
+3. **Bantuan → Periksa sambungan USB** — Runs `adb devices -l` safely (`shell: false`, bounded output) and reports device counts only (no serials or raw output).
 4. **Keluar** — Gracefully aborts in-flight requests and closes MCP transports while preserving durable receipts and uncertain locks.
 
 ## Full 34-Tool Host Safety & `agent-workspace`

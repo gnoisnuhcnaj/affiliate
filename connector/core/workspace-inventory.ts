@@ -1,10 +1,11 @@
 import { z } from 'zod'
 
 const ok = z.strictObject({ ok: z.literal(true) })
-type InventoryDevice = { id: string; name: string; state: 'online' | 'offline' }
+export type InventoryDevice = { id: string; name: string; state: 'online' | 'offline' | 'unauthorized' }
 const bridgeIdSchema = z.string().regex(/^[A-Za-z0-9_-]{21}$/)
 const serialSchema = z.string().regex(/^[A-Za-z0-9_.:-]{1,128}$/)
-const deviceState = z.enum(['online', 'offline'])
+const deviceState = z.enum(['online', 'offline', 'unauthorized'])
+const reportedState = { online: 'device', offline: 'offline', unauthorized: 'unauthorized' } as const
 const pairingCode = z.string().regex(/^wpair_[A-Za-z0-9_-]{32}$/)
 const pairResponse = z.strictObject({
   token: z.string().regex(/^wbridge_[A-Za-z0-9_-]{21}_[A-Za-z0-9_-]{43}$/),
@@ -79,13 +80,13 @@ export function createWorkspaceInventoryClient(origin: string, bridgeId: string,
       const serial = serialSchema.parse(selectedSerial)
       const selected = inventory.filter(device => device.id === serial)
       if (selected.length > 1) throw new Error('Ambiguous selected device')
-      const devices = selected.map(device => ({ serial, name: z.string().trim().min(1).max(100).parse(device.name), state: deviceState.parse(device.state) === 'online' ? 'device' : 'offline' }))
+      const devices = selected.map(device => ({ serial, name: z.string().trim().min(1).max(100).parse(device.name), state: reportedState[deviceState.parse(device.state)] }))
       await post({ action: 'heartbeat', devices }, ok, token, signal)
     },
     async heartbeatDevices(token: string, inventory: readonly InventoryDevice[], signal?: AbortSignal) {
       if (!tokenMatches(token)) throw new Error('Invalid inventory credential')
       const seen = new Set<string>()
-      const devices: Array<{ serial: string; name: string; state: 'device' | 'offline' }> = []
+      const devices: Array<{ serial: string; name: string; state: 'device' | 'offline' | 'unauthorized' }> = []
       for (const device of inventory) {
         const serial = serialSchema.parse(device.id)
         if (seen.has(serial)) continue
@@ -93,7 +94,7 @@ export function createWorkspaceInventoryClient(origin: string, bridgeId: string,
         devices.push({
           serial,
           name: z.string().trim().min(1).max(100).parse(device.name),
-          state: deviceState.parse(device.state) === 'online' ? 'device' : 'offline',
+          state: reportedState[deviceState.parse(device.state)],
         })
         if (devices.length >= 32) break
       }

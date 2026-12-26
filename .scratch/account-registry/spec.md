@@ -1,6 +1,6 @@
 # Spec: Registry Akun Tunggal (/accounts)
 
-Status: ready-for-agent
+Status: resolved (2026-12-24)
 ADR: docs/adr/0009-registry-akun-tunggal.md
 Tanggal keputusan: 2026-08-26 (sesi grilling — semua cabang design tree diputuskan user)
 
@@ -138,3 +138,7 @@ Menghapus akun berarti mengarsipkannya. Ketiga registry lama dimigrasi masuk; ta
   disimpan aman terpisah dari backup DB. Catatan deploy masuk spec tiket terakhir.
 - Istilah domain (Akun, Persona, PIC, Arsip Akun, Riwayat Akun, Buka Password) sudah dirawat
   di CONTEXT.md; keputusan arsitektur di ADR-0009.
+
+## Comments
+
+- 2026-12-24: semua tiket (01–06) selesai; registry tunggal hidup di `/accounts` (ADR-0009). Dicocokkan dengan kode; kriteria di atas tidak diuji ulang satu per satu.

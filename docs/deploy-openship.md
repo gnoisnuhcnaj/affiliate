@@ -696,6 +696,38 @@ koneksi mencetak penanda yang mudah dicari:
 
 Tanpa `DATABASE_URL`, app memakai Postgres embedded (PGlite) di `data/pg` — cocok untuk pengembangan lokal; data lama SQLite sudah pernah di-port sekali via skrip one-shot (lihat history git `scripts/port-sqlite-to-pglite.ts`).
 
+## Migration 0102–0104 — penguatan operasi HP dan grup akun
+
+`0102_mobile_ops_hardening.sql` menambah CHECK dan unique index pada `tiktok_cart_jobs` (satu job aktif per Unggahan) serta RLS pada empat tabel perangkat. Migration ini **gagal, dan aplikasi tidak bisa membuka database**, bila data lama melanggar aturan itu. `0103` dan `0104` hanya menambah kolom nullable (`account_history.changed_by`, `accounts.group_name`).
+
+Sebelum deploy:
+
+1. Pastikan backup produksi terbaru tersedia.
+2. Jalankan pemeriksaan read-only ini pada koneksi yang diizinkan:
+   ```sql
+   SELECT 'job aktif ganda' AS masalah, unggahan_id AS kunci, count(*)::int AS jumlah
+   FROM tiktok_cart_jobs WHERE status IN ('scheduled', 'running', 'unknown')
+   GROUP BY unggahan_id HAVING count(*) > 1
+   UNION ALL
+   SELECT 'status tidak dikenal', status, count(*)::int
+   FROM tiktok_cart_jobs
+   WHERE status NOT IN ('scheduled', 'running', 'completed', 'failed', 'unknown', 'missed', 'canceled')
+   GROUP BY status
+   UNION ALL
+   SELECT 'execution_state tidak dikenal', execution_state, count(*)::int
+   FROM tiktok_cart_jobs
+   WHERE execution_state IS NOT NULL AND execution_state NOT IN ('claimed', 'running')
+   GROUP BY execution_state;
+   ```
+3. Hasil kosong = aman. Bila ada baris, **jangan deploy** sebelum operator meninjaunya; jangan mengubah data produksi secara manual.
+4. `AUTH_APP_ORIGIN` wajib sama persis dengan URL publik: mutasi Account, Content, Produk, dan Auto Schedule kini menolak Origin lain dengan 403.
+
+Mengisi Nama Akun (Grup) atau mengganti username memindahkan Content dan preferensi cross-post ke identitas baru setelah Akun aktif **terakhir** dengan identitas lama ikut berubah. Selama masih ada platform dengan nama lama, Content tetap di nama lama; jadi selesaikan pengisian grup untuk semua platform.
+
+## Migration 0105–0106 — Alur HP hasil kalibrasi (ADR-0097, ADR-0098)
+
+`0105_mobile_flows.sql` hanya menambah dua tabel baru (`mobile_flows`, `mobile_flow_runs`) beserta RLS-nya, dan `0106_mobile_upload_flows.sql` hanya menambah kolom nullable di tabel baru itu; data lama tidak disentuh. Setelah deploy, **perbarui Connector di PC kantor** supaya kalibrasi upload, uji, dan baca performa bisa dijalankan. Sebelum diperbarui, Connector lama tetap mengunggah seperti biasa, dan uji alur tampil "Belum diuji" di website.
+
 ## Migration 0018 — penyatuan akun (ADR-0009, 2026-08)
 
 Migration ini berjalan otomatis saat app start: isi tabel lama `social_accounts` & `affiliate_accounts` pindah ke registry `accounts` **dengan id asli dipertahankan** (relasi Unggahan & link affiliate produk ikut valid), lalu kedua tabel lama dihapus. Dua hal yang perlu diketahui operator:

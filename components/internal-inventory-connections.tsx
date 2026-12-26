@@ -26,6 +26,7 @@ import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { PlatformCalibrationOverrides } from '@/connector/protocol/mobile-calibration'
+import type { MobileFlowKind } from '@/connector/protocol/mobile-flow'
 import { useCurrentUser } from '@/hooks/use-current-user'
 import {
   getBrokenDeviceSlotIssue,
@@ -39,6 +40,8 @@ import {
   type MobileMcpPlatform,
   type WorkspaceDeviceAccountSlotsResponse,
 } from '@/lib/device-slot-types'
+import { needsCalibration, type LastPhoneJob } from '@/lib/phone-job-status'
+import { isPhonePluggedIn, phoneNeedsSetup } from '@/lib/phone-setup'
 import { cn } from '@/lib/utils'
 import {
   ComputerOsTile,
@@ -60,7 +63,11 @@ import {
   formatWibTimestamp,
   type DeviceDetailTarget,
 } from './device-detail-sheet'
+import { DEVICE_FLOWS_ENDPOINT } from './device-flow-panel'
 import { InternalInventorySetup } from './internal-inventory-setup'
+import { INSTALLER_URL, PhoneSetupGuide } from './phone-setup-guide'
+
+type BrokenFlow = { deviceId: string; platform: MobileMcpPlatform; kind: MobileFlowKind }
 
 type Device = {
   id: string
@@ -161,6 +168,10 @@ export function InternalInventoryConnections({
   const [dialogError, setDialogError] = useState('')
   const [revokeError, setRevokeError] = useState('')
 
+  const [brokenFlows, setBrokenFlows] = useState<BrokenFlow[]>([])
+  const [lastJobs, setLastJobs] = useState<LastPhoneJob[]>([])
+  /** Open setup guide; a phone when it is about one that was just plugged in. */
+  const [setupTarget, setSetupTarget] = useState<{ phoneId?: string } | null>(null)
   const [selectedComputerId, setSelectedComputerId] = useState<string | null>(null)
   const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null)
   const [checkingTarget, setCheckingTarget] = useState<string | null>(null)
@@ -174,13 +185,20 @@ export function InternalInventoryConnections({
     setDeviceCheckMetaByDevice({})
   }
 
+  /** Platforms on this phone where a button is no longer where the steps expect it. */
+  const mismatchedPlatformsOf = (deviceId: string) =>
+    [...brokenFlows, ...lastJobs.filter(needsCalibration)]
+      .filter((item) => item.deviceId === deviceId)
+      .map((item) => item.platform)
+
   const load = useCallback(async () => {
     try {
-      const [response, slotsResponse, prefsResponse, calResponse] = await Promise.all([
+      const [response, slotsResponse, prefsResponse, calResponse, flowsResponse] = await Promise.all([
         fetch(endpoint, { cache: 'no-store' }),
         fetch(slotsEndpoint, { cache: 'no-store' }).catch(() => null),
         fetch(prefsEndpoint, { cache: 'no-store' }).catch(() => null),
         fetch(calibrationEndpoint, { cache: 'no-store' }).catch(() => null),
+        fetch(DEVICE_FLOWS_ENDPOINT, { cache: 'no-store' }).catch(() => null),
       ])
 
       if (!response.ok) {
@@ -279,6 +297,15 @@ export function InternalInventoryConnections({
         if (calJson?.platforms && typeof calJson.platforms === 'object') {
           setCalibrationPlatforms(calJson.platforms)
         }
+      }
+
+      if (flowsResponse?.ok) {
+        const flowJson = (await flowsResponse.json().catch(() => null)) as {
+          broken?: BrokenFlow[]
+          lastJobs?: LastPhoneJob[]
+        } | null
+        if (Array.isArray(flowJson?.broken)) setBrokenFlows(flowJson.broken)
+        if (Array.isArray(flowJson?.lastJobs)) setLastJobs(flowJson.lastJobs)
       }
 
       setInstallerVersion(data.installerVersion ?? null)
@@ -553,6 +580,16 @@ export function InternalInventoryConnections({
   const hiddenSet = new Set(prefs.hiddenDeviceIds)
   const activeConnections = connections.filter((c) => !c.revokedAt)
 
+  /** Plugged in, but nobody saw it work yet. Without its check data there is nothing to conclude. */
+  const unfinishedPhones = activeConnections
+    .flatMap((c) => c.devices)
+    .filter((device) => !hiddenSet.has(device.id))
+    .filter((device) => {
+      const phone = { ...device, platformStates: platformStatesByDevice[device.id] ?? [] }
+      const known = device.state === 'unauthorized' || deviceCheckMetaByDevice[device.id] !== undefined
+      return known && isPhonePluggedIn(phone, now) && phoneNeedsSetup(phone)
+    })
+
   const allTargets: DeviceDetailTarget[] = []
   for (const conn of activeConnections) {
     const bridgeDisplayName = prefs.computerAliases[conn.id]?.trim() || conn.name
@@ -626,8 +663,8 @@ export function InternalInventoryConnections({
           {checkingTarget === 'all' ? 'Memeriksa…' : 'Periksa Koneksi'}
         </Button>
 
-        <NewActionButton size="sm" disabled={busy} onClick={openPairDialog}>
-          + Hubungkan Computer
+        <NewActionButton size="sm" disabled={busy} onClick={() => setSetupTarget({})}>
+          + Tambah PC / HP
         </NewActionButton>
       </div>
 
@@ -643,12 +680,29 @@ export function InternalInventoryConnections({
             Belum ada Computer yang terhubung.
           </p>
           <p className="max-w-md text-xs leading-4 text-muted-foreground">
-            Klik &ldquo;+ Hubungkan Computer&rdquo; di kanan atas untuk memasang Windows Connector,
-            lalu colokkan Mobile Phone lewat kabel USB.
+            Pasang aplikasinya di PC Windows, lalu colok HP. Anda dipandu satu per satu sampai HP siap.
           </p>
+          <Button size="sm" className="mt-2" onClick={() => setSetupTarget({})}>
+            Mulai siapkan
+          </Button>
         </div>
       ) : (
         <div className="flex flex-col gap-6">
+          {unfinishedPhones.map(({ id, name, state }) => (
+            <Alert key={id} variant="info">
+              <Smartphone aria-hidden="true" />
+              <AlertDescription className="flex flex-wrap items-center gap-3">
+                <span className="min-w-0 flex-1">
+                  {state === 'unauthorized'
+                    ? 'HP baru tercolok, tinggal diizinkan.'
+                    : `${prefs.deviceAliases[id]?.trim() || name} belum selesai disiapkan.`}
+                </span>
+                <Button size="sm" onClick={() => setSetupTarget({ phoneId: id })}>
+                  Lanjutkan
+                </Button>
+              </AlertDescription>
+            </Alert>
+          ))}
           {activeConnections.map((connection) => {
             const computerDisplayName =
               prefs.computerAliases[connection.id]?.trim() || connection.name
@@ -712,7 +766,7 @@ export function InternalInventoryConnections({
                         {connection.connectorBundleSha256 ? (
                           <span
                             className={cn(
-                              'inline-flex items-center rounded-full px-2 py-0.5 font-mono text-[11px] leading-4',
+                              'inline-flex items-center rounded-full px-2 py-0.5 text-[11px] leading-4',
                               connection.connectorUpToDate === false
                                 ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
                                 : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
@@ -724,12 +778,12 @@ export function InternalInventoryConnections({
                             }
                           >
                             {connection.connectorUpToDate === false
-                              ? `Update tersedia · ${connection.connectorBundleSha256.slice(0, 8)}`
-                              : `Connector terbaru · ${connection.connectorBundleSha256.slice(0, 8)}`}
+                              ? 'Aplikasi diperbarui otomatis sebentar lagi'
+                              : 'Aplikasi versi terbaru'}
                           </span>
                         ) : latestBundleSha256 && computerOnline ? (
                           <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[11px] leading-4 text-muted-foreground">
-                            Menunggu laporan versi Connector
+                            Memeriksa versi aplikasi
                           </span>
                         ) : null}
                       </div>
@@ -783,6 +837,7 @@ export function InternalInventoryConnections({
                             platformSlots={platformSlots}
                             legacySlots={legacySlots}
                             platformStates={platformStates}
+                            mismatchedPlatforms={mismatchedPlatformsOf(device.id)}
                             onSelect={() => {
                               setSelectedComputerId(null)
                               setSelectedDeviceId(device.id)
@@ -843,6 +898,8 @@ export function InternalInventoryConnections({
         }
         platformAccounts={platformAccounts}
         calibrationPlatforms={calibrationPlatforms}
+        brokenFlows={brokenFlows.filter((flow) => flow.deviceId === selectedDeviceTarget?.device.id)}
+        lastJobs={lastJobs.filter((job) => job.deviceId === selectedDeviceTarget?.device.id)}
         checking={
           selectedDeviceTarget !== null &&
           (checkingTarget === 'all' || checkingTarget === selectedDeviceTarget.device.id)
@@ -853,7 +910,49 @@ export function InternalInventoryConnections({
         onHideDevice={hideDevice}
       />
 
-      {/* Single-step + Hubungkan Computer Pairing Dialog */}
+      <Dialog
+        open={setupTarget !== null}
+        onOpenChange={(nextOpen) => {
+          if (nextOpen) return
+          setSetupTarget(null)
+          void load()
+        }}
+      >
+        <DialogContent className="sm:max-w-xl">
+          <DialogHeader>
+            <DialogTitle>Siapkan HP</DialogTitle>
+            <DialogDescription>Ikuti satu per satu. Setiap langkah dicek sendiri dan lanjut otomatis.</DialogDescription>
+          </DialogHeader>
+          <PhoneSetupGuide
+            phoneId={setupTarget?.phoneId}
+            onFinish={() => {
+              setSetupTarget(null)
+              void load()
+            }}
+          />
+          <div className="flex flex-wrap gap-x-5 border-t border-border/60 pt-3">
+            {installerVersion && (
+              <Button asChild variant="link" size="sm" className="w-fit px-0 text-muted-foreground">
+                <a href={INSTALLER_URL}>Unduh aplikasi untuk PC lain</a>
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              className="w-fit px-0 text-muted-foreground"
+              onClick={() => {
+                setSetupTarget(null)
+                openPairDialog()
+              }}
+            >
+              Aplikasi versi lama? Pakai berkas pairing
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* For apps installed before they could open the browser themselves. */}
       <Dialog
         open={dialogOpen}
         onOpenChange={(nextOpen) => {
@@ -866,13 +965,13 @@ export function InternalInventoryConnections({
           }
         }}
       >
-        <DialogContent className="min-w-0 p-6 sm:max-w-md">
+        <DialogContent>
           <div className="flex flex-col gap-5">
-            <DialogHeader className="gap-1 text-left">
-              <DialogTitle className="text-lg leading-7 font-semibold tracking-tight">
+            <DialogHeader>
+              <DialogTitle>
                 Hubungkan Computer
               </DialogTitle>
-              <DialogDescription className="text-sm leading-5">
+              <DialogDescription>
                 Buat kode pairing untuk ditempel di aplikasi Windows Connector. Semua Mobile Phone
                 yang dicolok lewat USB otomatis masuk ke kelompok Computer ini.
               </DialogDescription>
@@ -905,13 +1004,13 @@ export function InternalInventoryConnections({
 
               {dialogError && <FieldError>{dialogError}</FieldError>}
 
-              <Button type="submit" disabled={busy} className="w-full">
+              <Button type="submit" disabled={busy} className="h-12 w-full rounded-full text-base sm:text-[15px]">
                 {busy ? 'Membuat…' : 'Buat & Salin Kode Pairing'}
               </Button>
             </form>
 
             {pairing && (
-              <div className="flex flex-col gap-3 rounded-xl border border-success/30 bg-success/5 p-4">
+              <div className="flex flex-col gap-3 rounded-[1.625rem] border border-success/30 bg-success/5 p-4">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 flex-col gap-0">
                     <span className="text-xs leading-4 text-muted-foreground">
@@ -951,7 +1050,7 @@ export function InternalInventoryConnections({
                 Belum memasang aplikasi penghubung di Windows?
               </span>
               {installerVersion ? (
-                <Button variant="outline" asChild className="w-full justify-center gap-2">
+                <Button variant="outline" asChild className="h-12 w-full justify-center gap-2 rounded-full">
                   <a href={`${endpoint}?download=windows`}>
                     <Download className="size-4" aria-hidden="true" />
                     Unduh Installer Windows (.exe)
@@ -1026,6 +1125,7 @@ function MobilePhoneCard({
   platformSlots,
   legacySlots,
   platformStates,
+  mismatchedPlatforms,
   onSelect,
 }: {
   device: Device
@@ -1036,6 +1136,7 @@ function MobilePhoneCard({
   platformSlots: readonly DevicePlatformAccountSlotView[]
   legacySlots: readonly DeviceAccountSlotView[]
   platformStates: readonly DevicePlatformStateView[]
+  mismatchedPlatforms: readonly MobileMcpPlatform[]
   onSelect: () => void
 }) {
   return (
@@ -1112,11 +1213,9 @@ function MobilePhoneCard({
             platformSlots,
             legacySlots,
           })
-          const platformHasError = doesPlatformNeedCalibration(
-            platform,
-            platformStates,
-            platformSlots,
-          )
+          const platformHasError =
+            doesPlatformNeedCalibration(platform, platformStates, platformSlots) ||
+            mismatchedPlatforms.includes(platform)
 
           return (
             <div

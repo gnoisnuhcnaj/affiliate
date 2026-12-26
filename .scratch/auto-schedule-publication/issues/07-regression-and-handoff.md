@@ -2,7 +2,7 @@
 
 **What to build:** panel publikasi lengkap yang benar pada history, concurrency, permissions, dan viewport sempit; bukti pengujian siap direview sebelum rilis.
 **Blocked by:** 06 (mencakup02–05).
-**Status:** ready-for-agent
+**Status:** resolved (2026-12-24)
 **Type:** integration / verification
 
 ## Work
@@ -31,3 +31,7 @@
 ## Final report
 
 Tulis `verification.md`: command + exit/result, browser cases/evidence paths, provider contract limitations, migration rehearsal outcome, unresolved blockers. Failed/skipped must be explicit. Jangan declare all done bila stage-two durable mechanism belum bekerja atau provider hanya mocked tanpa disclosure. Setelah user review, commit/push/deploy hanya berdasarkan permintaan eksplisit baru.
+
+## Comments
+
+- 2026-12-24: suite publikasi otomatis lulus; percobaan posting nyata ke provider tidak termasuk pemeriksaan ini. Dicocokkan dengan kode; kriteria di atas tidak diuji ulang satu per satu.

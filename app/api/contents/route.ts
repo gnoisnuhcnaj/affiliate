@@ -152,6 +152,7 @@ async function createMediaItem(
     tiktok: { accountId: string; link: string } | null
     accountUsername: string | null
     caption: string | null
+    secondCaption: string | null
   },
 ) {
   const fingerprints: string[] = []
@@ -287,14 +288,14 @@ async function createMediaItem(
   // One created WITHOUT builds nothing yet: `buildCandidatesForContent` requires
   // the source publication, and the backfill endpoint rebuilds once it is
   // recorded — so the queue is never left stale-but-present.
-  if (meta.accountUsername || meta.caption) {
+  if (meta.accountUsername || meta.caption || meta.secondCaption) {
     const draft = await getOrCreatePublication(db, id)
     const fallbackCaption = featured.map((p) => p.name).join(', ')
     const targetCaption = (meta.caption ?? '').trim() || (draft.caption.trim() || fallbackCaption)
-    if (draft.lockedAt === null && targetCaption && targetCaption !== draft.caption) {
+    if (draft.lockedAt === null && ((targetCaption && targetCaption !== draft.caption) || meta.secondCaption)) {
       await db
         .update(autoSchedulePublications)
-        .set({ caption: targetCaption, updatedAt: new Date().toISOString() })
+        .set({ caption: targetCaption, ...(meta.secondCaption ? { commentText: meta.secondCaption } : {}), updatedAt: new Date().toISOString() })
         .where(eq(autoSchedulePublications.id, draft.id))
     }
   }
@@ -420,6 +421,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Caption terlalu panjang (maksimal 10.000 karakter)' }, { status: 400 })
     }
     const caption = rawCaption || null
+    const secondCaption = String(form.get('secondCaption') ?? '').trim() || null
+    if (secondCaption && secondCaption.length > 10_000) {
+      return NextResponse.json({ error: 'Caption kedua terlalu panjang (maksimal 10.000 karakter)' }, { status: 400 })
+    }
 
     // ID Content numbers come from the server (race-safe enough at this team
     // size; the UNIQUE index rejects the rare concurrent collision).
@@ -434,6 +439,7 @@ export async function POST(request: Request) {
       tiktok: tiktokProvided ? { accountId: tiktokAccountId, link: tiktokLink } : null,
       accountUsername,
       caption,
+      secondCaption,
     })
   } catch (error) {
     console.error('POST photos failed:', error)

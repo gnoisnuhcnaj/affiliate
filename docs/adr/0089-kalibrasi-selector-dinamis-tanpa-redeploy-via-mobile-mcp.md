@@ -1,5 +1,7 @@
 # ADR-0089: Kalibrasi selector dinamis tanpa redeploy via Remote Mobile MCP & self-healing ADB
 
+> Dilengkapi ADR-0097: agent juga bisa menyimpan urutan langkah lengkap (Alur HP), bukan hanya selector.
+
 - **Status:** Diterima
 - **Tanggal:** 2026-12-06
 - **Memperbarui:** ADR-0083, ADR-0084, ADR-0086

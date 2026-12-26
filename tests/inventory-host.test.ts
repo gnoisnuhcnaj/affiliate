@@ -44,7 +44,7 @@ async function host(internal = true, nativeControl = internal) {
   const diagnoseAdb = vi.fn(async () => {})
   const context = {
     path: path.win32, process: { execPath: 'C:\\app\\connector.exe', argv: ['connector.exe', '--resume-status'] }, createHash, root, safeStorage, createInventoryCredentialStore, z, fetch,
-    customerStatus: false, internalInventoryMode: internal,
+    customerStatus: false, internalInventoryMode: internal, linked: false, websiteOrigin: origin, shell: { openExternal: vi.fn(async () => {}) },
     adbExecutable: adbExecutable as string | undefined, active: undefined, runner: undefined, stopping: false, operationBusy: false,
     nativeControlMode: nativeControl, nativeRunner: undefined as unknown, nativeMcp: undefined, nativeAbort: undefined, nativeTimer: undefined, nativeStatus: undefined,
     sessionAbort: new AbortController(), status: '', timer: undefined, mcp,
@@ -53,7 +53,7 @@ async function host(internal = true, nativeControl = internal) {
     createWorkspaceInventoryClient: createClient, createWorkspaceInventoryReporter: createReporter,
     connectMobileMcp: connect, stop, setTimeout, tick: vi.fn(),
     tray: { setToolTip: vi.fn(), setContextMenu: vi.fn() }, Menu: { buildFromTemplate: menu },
-    guarded: (fn: unknown) => fn, selectAdb, startNativeControl, stopNativeControl, checkConnectorUpdateManual: vi.fn(async () => {}), diagnoseAdb,
+    guarded: (fn: unknown) => fn, linkComputer: vi.fn(), selectAdb, startNativeControl, stopNativeControl, checkConnectorUpdateManual: vi.fn(async () => {}), diagnoseAdb,
     app: { getVersion: () => '0.1.2', quit: vi.fn(), isPackaged: true, getLoginItemSettings: vi.fn<(options: { path: string }) => ReturnType<typeof loginState>>(() => loginState(false)), setLoginItemSettings: vi.fn() },
   }
   // Execute the real host functions with only their Electron/MCP/I/O dependencies replaced.
@@ -141,20 +141,27 @@ it('keeps staging pairing ephemeral and hides Aktifkan Kontrol Agent when native
   await h.reportInventory()
   expect(await createInventoryCredentialStore(h.root, h.safeStorage).load()).toBeNull()
   h.updateTray()
-  const items = h.menu.mock.calls[0][0] as Array<{ label?: string }>
-  expect(items).toContainEqual(expect.objectContaining({ label: 'Hubungkan Perangkat (Pairing)...' }))
-  expect(items).not.toContainEqual(expect.objectContaining({ label: 'Aktifkan Kontrol Agent' }))
+  const items = h.menu.mock.calls[0][0] as Array<{ label?: string; submenu?: Array<{ label: string }> }>
+  expect(items.flatMap(item => item.submenu ?? []).map(item => item.label)).toContain('Pakai berkas pairing...')
+  expect(items.map(item => item.label)).not.toEqual(expect.arrayContaining(['Hubungkan ke website']))
+  expect(items.map(item => item.label)).not.toEqual(expect.arrayContaining(['Lanjutkan']))
 })
 
-it('offers unified pairing and Aktifkan/Matikan Kontrol Agent actions in the internal tray', async () => {
+it('shows a new user one thing to do, and pause or resume once the PC is connected', async () => {
   const h = await host(true, true)
+  const labels = (call: number) => (h.menu.mock.calls[call][0] as Array<{ label?: string }>).map(item => item.label)
   h.updateTray()
-  expect(h.menu.mock.calls[0][0]).toContainEqual(expect.objectContaining({ label: 'Hubungkan Perangkat (Pairing)...', enabled: true, click: h.connectAndPair }))
-  expect(h.menu.mock.calls[0][0]).toContainEqual(expect.objectContaining({ label: 'Aktifkan Kontrol Agent', enabled: true, click: h.startNativeControl }))
+  expect(labels(0)).toEqual(['', 'Hubungkan ke website', 'Bantuan', undefined, 'Keluar'])
+  h.context.linked = true
+  h.updateTray()
+  expect(labels(1)).toEqual(['', 'Siapkan HP di website', 'Lanjutkan', 'Bantuan', undefined, 'Keluar'])
+  expect(h.menu.mock.calls[1][0]).toContainEqual(expect.objectContaining({ label: 'Lanjutkan', enabled: true, click: h.startNativeControl }))
+  // A connection removed on the website can be made again without reinstalling.
+  const help = (h.menu.mock.calls[1][0] as Array<{ label?: string; submenu?: Array<{ label: string }> }>).find(item => item.label === 'Bantuan')
+  expect(help?.submenu?.map(item => item.label)).toContain('Hubungkan ulang ke website')
   h.context.nativeRunner = {}
   h.updateTray()
-  expect(h.menu.mock.calls[1][0]).toContainEqual(expect.objectContaining({ label: 'Matikan Kontrol Agent', enabled: true, click: h.stopNativeControl }))
-  expect(h.menu.mock.calls[1][0]).toContainEqual(expect.objectContaining({ label: 'Hubungkan Perangkat (Pairing)...', enabled: false }))
+  expect(h.menu.mock.calls[2][0]).toContainEqual(expect.objectContaining({ label: 'Jeda', enabled: true, click: h.stopNativeControl }))
 })
 
 it('requires both the Windows login setting and opt-in bound to the saved device before silent resume', async () => {

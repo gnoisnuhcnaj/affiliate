@@ -27,11 +27,12 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
-import { Field, FieldError, FieldLabel } from '@/components/ui/field'
+import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import {
   Select,
   SelectContent,
@@ -48,6 +49,7 @@ import {
   type MobileWeeklyPlannerResponse,
   type SimulatedBatchItem,
   type SkippedBatchItem,
+  type WeeklyPlannerCandidate,
   type WeeklyPlannerCellItem,
   type WeeklyPlannerHourBlock,
 } from '@/lib/mobile-weekly-planner-shared'
@@ -71,6 +73,14 @@ const PLATFORM_LABELS: Record<string, string> = {
 
 function platformDisplayName(platform: string): string {
   return PLATFORM_LABELS[platform.toLowerCase()] ?? platform
+}
+
+/** One Content's platforms may be spread over several phones; match any of them. */
+function candidateUsesDevice(candidate: WeeklyPlannerCandidate, deviceId: string): boolean {
+  return (
+    candidate.deviceId === deviceId ||
+    Object.values(candidate.platformDeviceIds ?? {}).includes(deviceId)
+  )
 }
 
 type StatusBadgeVariant =
@@ -254,7 +264,7 @@ export function MobileWeeklyPlannerPanel({
         payload.candidates
           .filter(
             (c) =>
-              c.ready && (activeDeviceFilter === 'all' || c.deviceId === activeDeviceFilter),
+              c.ready && (activeDeviceFilter === 'all' || candidateUsesDevice(c, activeDeviceFilter)),
           )
           .map((c) => c.contentId),
       )
@@ -364,7 +374,7 @@ export function MobileWeeklyPlannerPanel({
   const filteredCandidates = useMemo(() => {
     const all = data?.candidates ?? []
     if (deviceFilter === 'all') return all
-    return all.filter((c) => c.deviceId === deviceFilter)
+    return all.filter((c) => candidateUsesDevice(c, deviceFilter))
   }, [data, deviceFilter])
 
   const readyFilteredCandidates = useMemo(
@@ -401,7 +411,7 @@ export function MobileWeeklyPlannerPanel({
     if (nextDevice !== 'all') {
       const visibleIds = new Set(
         (data?.candidates ?? [])
-          .filter((c) => c.ready && c.deviceId === nextDevice)
+          .filter((c) => c.ready && candidateUsesDevice(c, nextDevice))
           .map((c) => c.contentId),
       )
       setSelectedIds((prev) => {
@@ -617,7 +627,7 @@ export function MobileWeeklyPlannerPanel({
             </div>
           ) : !data ? null : data.devices.length === 0 ? (
             <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-              Belum ada HP kantor yang terhubung. Pasangkan perangkat terlebih dahulu di halaman Accounts → Koneksi perangkat.
+              Belum ada HP kantor yang terhubung. Pasangkan perangkat terlebih dahulu di halaman Account → Devices.
             </p>
           ) : (
             <div className={cn('min-h-0 flex-1 overflow-auto rounded-lg border border-border', inline && 'max-h-[74vh]')}>
@@ -852,7 +862,11 @@ export function MobileWeeklyPlannerPanel({
                                                         title={item.deviceName}
                                                       >
                                                         <SmartphoneIcon className="size-3 shrink-0" aria-hidden="true" />
-                                                        <span className="truncate">{item.deviceName}</span>
+                                                        <span className="truncate">
+                                                          {block.items.some((other) => other.contentId !== item.contentId)
+                                                            ? `${item.contentCode ?? item.contentId} · ${item.deviceName}`
+                                                            : item.deviceName}
+                                                        </span>
                                                       </span>
                                                       {itemStatus && (
                                                         <Badge variant={itemStatus.variant} size="xs" className="shrink-0 gap-1">
@@ -895,7 +909,7 @@ export function MobileWeeklyPlannerPanel({
           )}
 
           <Dialog open={batchOpen} onOpenChange={setBatchOpen}>
-            <DialogContent className="flex max-h-[85vh] flex-col gap-3 overflow-hidden sm:max-w-4xl">
+            <DialogContent className="sm:max-w-xl">
               <DialogHeader>
                 <DialogTitle className="flex items-center gap-2">
                   <LayersIcon className="size-4" aria-hidden="true" />
@@ -905,8 +919,8 @@ export function MobileWeeklyPlannerPanel({
                   Jadwalkan beberapa Content siap pakai sekaligus ke blok kosong seminggu penuh tanpa bentrok.
                 </DialogDescription>
               </DialogHeader>
-              <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
-                <div className="grid grid-cols-1 gap-3 rounded-lg border border-border bg-muted/20 p-3 sm:grid-cols-2 lg:grid-cols-5">
+              <div className="flex flex-col gap-3">
+                <FieldGroup>
                   <Field>
                     <FieldLabel>Filter HP</FieldLabel>
                     <Select
@@ -1018,7 +1032,7 @@ export function MobileWeeklyPlannerPanel({
                       </SelectContent>
                     </Select>
                   </Field>
-                </div>
+                </FieldGroup>
 
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
@@ -1041,31 +1055,6 @@ export function MobileWeeklyPlannerPanel({
                       </Button>
                     )}
                   </div>
-                  {canEdit && (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={submittingMode !== null}
-                        onClick={() => void runBatch('preview')}
-                      >
-                        <SparklesIcon className="size-3.5" aria-hidden="true" />
-                        {submittingMode === 'preview' ? 'Menghitung...' : 'Simulasi Jadwal'}
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        disabled={submittingMode !== null}
-                        onClick={() => void runBatch('commit')}
-                      >
-                        <PlayIcon className="size-3.5" aria-hidden="true" />
-                        {submittingMode === 'commit'
-                          ? 'Menjadwalkan...'
-                          : `Terapkan Batch (${selectedIds.size})`}
-                      </Button>
-                    </div>
-                  )}
                 </div>
 
                 {attempted && selectedIds.size === 0 && (
@@ -1073,7 +1062,7 @@ export function MobileWeeklyPlannerPanel({
                 )}
 
                 {preview && (
-                  <div className="flex flex-col gap-2 rounded-lg border border-primary/30 bg-primary/5 p-3">
+                  <div className="flex flex-col gap-2 rounded-[1.625rem] border border-primary/30 bg-primary/5 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-sm font-semibold">
                         Hasil Simulasi ({preview.planned.length} Content siap masuk jadwal)
@@ -1151,7 +1140,7 @@ export function MobileWeeklyPlannerPanel({
                 )}
 
                 {filteredCandidates.length === 0 ? (
-                  <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
+                  <p className="rounded-3xl border border-dashed p-6 text-center text-sm text-muted-foreground">
                     Semua Content pada HP ini sudah terjadwal atau sudah terbit di seluruh platformnya.
                   </p>
                 ) : (
@@ -1162,8 +1151,8 @@ export function MobileWeeklyPlannerPanel({
                         <div
                           key={candidate.contentId}
                           className={cn(
-                            'flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 text-sm',
-                            checked ? 'border-primary/50 bg-primary/5' : 'border-border bg-card',
+                            'flex flex-wrap items-center justify-between gap-3 rounded-3xl border p-4 text-sm',
+                            checked ? 'border-primary/50 bg-primary/5' : 'border-border bg-card dark:bg-muted/70',
                           )}
                         >
                           <div className="flex min-w-0 items-start gap-2.5">
@@ -1276,6 +1265,29 @@ export function MobileWeeklyPlannerPanel({
                   </div>
                 )}
               </div>
+              {canEdit && (
+                <DialogFooter>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={submittingMode !== null}
+                    onClick={() => void runBatch('preview')}
+                  >
+                    <SparklesIcon className="size-3.5" aria-hidden="true" />
+                    {submittingMode === 'preview' ? 'Menghitung...' : 'Simulasi Jadwal'}
+                  </Button>
+                  <Button
+                    type="button"
+                    disabled={submittingMode !== null}
+                    onClick={() => void runBatch('commit')}
+                  >
+                    <PlayIcon className="size-3.5" aria-hidden="true" />
+                    {submittingMode === 'commit'
+                      ? 'Menjadwalkan...'
+                      : `Terapkan Batch (${selectedIds.size})`}
+                  </Button>
+                </DialogFooter>
+              )}
             </DialogContent>
           </Dialog>
     </div>

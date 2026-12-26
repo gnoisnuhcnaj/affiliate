@@ -155,7 +155,7 @@ it('refuses native control without an existing status pairing instead of creatin
   expect(h.events).not.toContain('connect')
   expect(h.createNativeControlClient).not.toHaveBeenCalled()
   expect(h.dialog.showMessageBox).toHaveBeenCalledOnce()
-  expect(h.dialog.showMessageBox.mock.calls[0][0].message).toMatch(/Hubungkan Perangkat \(Pairing\)/)
+  expect(h.dialog.showMessageBox.mock.calls[0][0].message).toMatch(/Hubungkan ke website/)
 })
 
 it('closes the native transport and never starts status heartbeat when registration fails', async () => {
@@ -245,7 +245,7 @@ it('rolls back a start when the first status heartbeat fails and schedules no ti
   expect(h.context.nativeMcp).toBeUndefined()
 })
 
-it('keeps native control off in the customer build and unifies internal status+control in the internal installer', async () => {
+it('ships the same complete app to customers and to the office', async () => {
   const source = await readFile(new URL('../apps/device-connector/main.mjs', import.meta.url), 'utf8')
   expect(source).toContain("const nativeControlBuild = typeof NATIVE_CONTROL_BUILD !== 'undefined' && NATIVE_CONTROL_BUILD")
   expect(source).toContain('const nativeControlMode = !customerStatus && !stagingInventoryMode')
@@ -255,7 +255,7 @@ it('keeps native control off in the customer build and unifies internal status+c
     readFile(new URL('../apps/device-connector/customer-builder.json', import.meta.url), 'utf8'),
     readFile(new URL('../apps/device-connector/internal-test-builder.json', import.meta.url), 'utf8'),
   ])
-  expect(JSON.parse(customer).extraMetadata.main).toBe('dist-customer/main.cjs')
+  expect(JSON.parse(customer).extraMetadata.main).toBe('dist-native-control/main.cjs')
   expect(JSON.parse(internal).extraMetadata.main).toBe('dist-native-control/main.cjs')
   const build = await readFile(new URL('../apps/device-connector/build.mjs', import.meta.url), 'utf8')
   expect(build).toContain("const customer = process.argv.includes('--customer')")

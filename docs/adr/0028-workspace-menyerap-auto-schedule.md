@@ -24,7 +24,7 @@ dari kartu yang ditekan.
 - **Kiri** — seluruh library, satu kartu per Content: thumbnail kecil + empat chip status
   platform. Urut terbaru dulu.
 - **Tengah** — kartu 9:16 satu Content, beserta strip slide di kirinya.
-- **Kanan** — tiga tab: Overview (masih kosong), Auto Schedule, dan Edit.
+- **Kanan** — tiga tab: Overview (isinya di ADR-0096), Auto Schedule, dan Edit.
 
 `/auto-schedule` **dipertahankan** sebagai jaring pengaman sampai Workspace terbukti aman,
 lalu dihapus. Selama masa itu ia tidak disentuh — pembekuannya disengaja, supaya jaringnya

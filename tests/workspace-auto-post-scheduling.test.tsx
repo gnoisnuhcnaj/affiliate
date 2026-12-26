@@ -13,7 +13,6 @@ vi.mock('@/components/workspace-content', () => ({ WorkspaceContent: () => null 
 vi.mock('@/components/workspace-list', () => ({ WorkspaceList: () => null }))
 vi.mock('@/components/workspace-tabs', () => ({
   useWorkspaceTab: () => ['auto-schedule', vi.fn()],
-  WorkspaceOverview: () => null,
   WorkspaceTabs: ({ autoSchedule }: { autoSchedule: () => ReactNode }) => <>{autoSchedule()}</>,
 }))
 vi.mock('@/components/content-edit-panel', () => ({ ContentEditPanel: () => null }))

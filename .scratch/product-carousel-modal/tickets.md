@@ -2,7 +2,7 @@
 
 **Spec:** `.scratch/product-carousel-modal/spec.md`  
 **Created:** 2026-08-20  
-**Status:** In Progress
+**Status:** resolved (2026-12-24)
 
 ---
 
@@ -224,3 +224,7 @@ document.querySelector('[aria-roledescription="carousel"]')
 document.querySelectorAll('[data-slot="carousel-item"]').length
 // Should equal products.length (usually 2-4)
 ```
+
+## Comments
+
+- 2026-12-24: status per tiket di dalam berkas ini adalah catatan Agustus 2026 dan tidak lagi berlaku. Dicocokkan dengan kode; kriteria di atas tidak diuji ulang satu per satu.

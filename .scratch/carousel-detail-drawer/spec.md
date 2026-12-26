@@ -1,6 +1,6 @@
 # Carousel Detail Drawer (Edit Produk dari Carousel)
 
-**Status:** 🏗️ In Progress
+**Status:** resolved (2026-12-24)
 **Created:** 2026-08-22
 **Last Updated:** 2026-08-22
 
@@ -96,3 +96,7 @@ Carousel slide ── klik "Edit" (kanan-bawah) ──► Drawer naik dari bawah
 - Aturan keras repo: 100% komponen native shadcn — Drawer vaul adalah pengecualian resmi yang justru *lebih* patuh daripada handle custom div.
 - QC pakai ego-browser (checklist di `.claude/CLAUDE.md`).
 - Drag/swipe sulit di-automate penuh; verifikasi minimal: handle terlihat, drawer tertutup saat `DrawerClose` diklik, dan gesture swipe disimulasikan via CDP mouse events bila memungkinkan.
+
+## Comments
+
+- 2026-12-24: semua tiket (01–04) selesai; `components/product-detail-drawer.tsx` dipakai carousel. Dicocokkan dengan kode; kriteria di atas tidak diuji ulang satu per satu.

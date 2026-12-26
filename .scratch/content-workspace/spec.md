@@ -1,6 +1,6 @@
 # Spec: Workspace — galeri dan tiga panel di /content
 
-Status: ready-for-agent
+Status: resolved (2026-12-24)
 
 Melanjutkan [spec dua panel /auto-schedule](../auto-schedule/spec-dua-panel.md). Spec ini
 **tidak mengubah** aturan antrean, tahap publikasi, atau kontrak mesin — yang berubah
@@ -229,7 +229,7 @@ persis sama: fungsi murni, data masuk, data keluar.
 
 - **Filter di Workspace.** ADR-0030 mencatatnya sebagai penundaan yang disengaja. Termasuk
   filter status (`Perlu Tindakan`/`Dikirim`/`Selesai`/`Semua`) dan facet konten.
-- **Isi tab Overview.** Kosong sampai didesain.
+- **Isi tab Overview.** ✅ Selesai 2026-12-25 — lihat ADR-0096.
 - **Layar sempit.** Halaman ini desktop-only; batasan yang diterima.
 - **Menghapus `/auto-schedule`.** ✅ Selesai 2026-09-21 — lihat "Penghapusan /auto-schedule" di ADR-0028.
 - **Menggabungkan `ContentEditPanel` dengan `ProductEditPanel`.** Menuntut konsep "produk
@@ -258,3 +258,7 @@ mencatat Unggahan lewat satu fungsi bersama, dan ia **mewajibkan baris antrean a
 Artinya platform yang belum punya baris tidak bisa dicatat dari sini — yang konsisten
 dengan aturan antrean (baris lahir untuk platform tujuan yang belum tayang), tetapi harus
 dikonfirmasi ulang saat tiket itu dikerjakan.
+
+## Comments
+
+- 2026-12-24: semua tiket (01–09) selesai; Workspace hidup di `components/workspace*.tsx` (ADR-0028). Dicocokkan dengan kode; kriteria di atas tidak diuji ulang satu per satu.

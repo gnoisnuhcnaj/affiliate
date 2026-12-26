@@ -5,6 +5,7 @@ import { motion } from 'motion/react'
 import { InView } from '@/components/core/in-view'
 import { ContentGrid, type ContentItem } from './content-grid'
 import { Workspace } from './workspace'
+import type { WorkspaceTab } from './workspace-tabs'
 import type { WorkspaceRow } from '@/lib/workspace-rows'
 import type { WorkspaceRowView } from '@/lib/workspace-server'
 import type { SourceUpload } from './auto-schedule-types'
@@ -25,6 +26,8 @@ import type { SourceUpload } from './auto-schedule-types'
 export interface OpenContentRequest {
   contentId: string
   nonce: number
+  /** Workspace tab to land on; Auto Schedule when omitted. */
+  tab?: WorkspaceTab
 }
 
 export function ContentAlbumView({
@@ -32,6 +35,7 @@ export function ContentAlbumView({
   autoOpenItemId,
   openRequest,
   onOpenRequestConsumed,
+  onWorkspaceClose,
   workspace,
   canEdit,
   canManage = false,
@@ -42,6 +46,7 @@ export function ContentAlbumView({
   /** External request (e.g. failure toast) to open or switch Workspace selection. */
   openRequest?: OpenContentRequest | null
   onOpenRequestConsumed?: (nonce: number) => void
+  onWorkspaceClose?: () => void
   /** The Workspace payload, built by the page so every pane paints complete. */
   workspace: {
     contents: WorkspaceRow[]
@@ -81,7 +86,8 @@ export function ContentAlbumView({
     const qs = next.toString()
     const nextUrl = qs ? `/content?${qs}` : '/content'
     window.history.replaceState(null, '', nextUrl)
-  }, [])
+    onWorkspaceClose?.()
+  }, [onWorkspaceClose])
 
   useEffect(() => {
     if (!openRequest || openRequest.nonce === handledNonceRef.current) return

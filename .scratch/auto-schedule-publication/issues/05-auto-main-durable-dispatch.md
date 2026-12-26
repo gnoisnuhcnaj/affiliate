@@ -2,7 +2,7 @@
 
 **What to build:** Start Auto Post hanya menerima akun siap, mengunci materi, mengirim media+caption benar tepat ke target, dan mempertahankan hasil atau ketidakpastian secara durable.
 **Blocked by:** 01 dan 03. Dapat dikembangkan setelah03 tanpa menunggu04; integration harus tetap lulus seluruh tests.
-**Status:** ready-for-agent
+**Status:** resolved (2026-12-24)
 
 ## Vertical slice
 
@@ -34,3 +34,7 @@ Durable claim/storage + verified provider adapter → start/reconcile API → gr
 ## Tests/QC
 
 Injected fake client/clock tests, simultaneous DB-backed service calls, failure injection before send/after acceptance/before persistence. Route permission/key tests. Browser fake disconnected/ready/sending/unknown/partial states. Do not call production provider to prove visual green. Durable runner config/deploy not applied without authorization.
+
+## Comments
+
+- 2026-12-24: dispatch dengan klaim dan snapshot di `lib/publication-dispatch.ts` / `lib/provider-dispatch.ts`. Dicocokkan dengan kode; kriteria di atas tidak diuji ulang satu per satu.

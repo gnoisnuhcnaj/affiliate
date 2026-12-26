@@ -15,6 +15,7 @@ import { BUSINESS_TIMEZONE } from './day-window'
 import { getBrokenDeviceSlotIssue, type AccountDeviceSlotSummary } from './device-slot-types'
 import { dispatchQueueMain } from './provider-dispatch'
 import { usesMobileMcpForRow } from './publication-dispatch'
+import { getOrCreatePublication } from './publication-draft'
 import {
   DEVICE_SCHEDULE_BUFFER_MINUTES,
   findConflictingDeviceEntry,
@@ -114,6 +115,8 @@ export async function scheduleAllPlatformsForContent(
     contentId: string
     startScheduledAt?: string
     expectedRevision?: number
+    /** Only these platforms; omitted means every one that is still open. */
+    platforms?: readonly (typeof SCHEDULE_ALL_PLATFORM_ORDER)[number][]
   },
   now = Date.now(),
 ): Promise<ScheduleAllPlatformsResult> {
@@ -139,6 +142,7 @@ export async function scheduleAllPlatformsForContent(
         automateTool: accounts.automateTool,
         postnifyIntegrationId: accounts.postnifyIntegrationId,
         postnifyStatus: accounts.postnifyStatus,
+        cartStatus: accounts.tiktokCartStatus,
       })
       .from(accounts)
       .where(and(isNull(accounts.archivedAt), inArray(accounts.platform, [...SCHEDULE_ALL_PLATFORM_ORDER]))),
@@ -166,6 +170,7 @@ export async function scheduleAllPlatformsForContent(
       automateTool: string
       postnifyIntegrationId: string | null
       postnifyStatus: string | null
+      cartStatus: string
     }
   >()
   for (const acc of allActiveAccounts) {
@@ -184,7 +189,7 @@ export async function scheduleAllPlatformsForContent(
   if (!hasAnyBoundSlot) {
     return {
       ok: false,
-      error: `Akun @${identity} belum terpasang ke slot HP — pasang di Accounts → Koneksi perangkat terlebih dahulu`,
+      error: `Akun @${identity} belum terpasang ke slot HP — pasang di Account → Devices terlebih dahulu`,
       statusCode: 400,
     }
   }
@@ -199,6 +204,7 @@ export async function scheduleAllPlatformsForContent(
 
   const unscheduledPlatforms = SCHEDULE_ALL_PLATFORM_ORDER.filter(
     (platform) =>
+      (input.platforms?.includes(platform) ?? true) &&
       availablePlatforms.has(platform) &&
       !publishedPlatforms.has(platform) &&
       !busyPlatforms.has(platform),
@@ -207,7 +213,9 @@ export async function scheduleAllPlatformsForContent(
   if (unscheduledPlatforms.length === 0) {
     return {
       ok: false,
-      error: 'Semua platform yang memiliki akun sudah terjadwal atau sudah terbit',
+      error: input.platforms
+        ? 'Platform yang dipilih belum punya akun, sudah terjadwal, atau sudah terbit'
+        : 'Semua platform yang memiliki akun sudah terjadwal atau sudah terbit',
       statusCode: 409,
     }
   }
@@ -229,7 +237,11 @@ export async function scheduleAllPlatformsForContent(
     reason: string
   }> = []
 
-  const hasInstagramTarget = availablePlatforms.has('instagram') || publishedPlatforms.has('instagram')
+  const hasInstagramTarget =
+    publishedPlatforms.has('instagram') ||
+    (input.platforms
+      ? input.platforms.includes('instagram') || busyPlatforms.has('instagram')
+      : availablePlatforms.has('instagram'))
 
   for (const platform of unscheduledPlatforms) {
     const crossPostSkipReason = getCrossPostSkipReason(platform, crossPostPrefs, hasInstagramTarget)
@@ -242,6 +254,11 @@ export async function scheduleAllPlatformsForContent(
     }
     const acc = accountByPlatform.get(platform)
     if (!acc) continue
+    // Chosen platforms only: the bulk action keeps accepting accounts whose cart was never reviewed.
+    if (input.platforms && platform === 'shopee' && acc.cartStatus !== 'ready') {
+      skippedPlatforms.push({ platform, reason: 'Keranjang Shopee akun ini belum aktif' })
+      continue
+    }
     const platformSlot = lookupDeviceSlot(slotMap, {
       id: acc.id,
       platform,
@@ -250,7 +267,7 @@ export async function scheduleAllPlatformsForContent(
     if (!platformSlot) {
       skippedPlatforms.push({
         platform,
-        reason: `Akun ${formatScheduleAllPlatformLabel(platform)} @${identity} belum terpasang ke slot HP — pasang di Accounts → Koneksi perangkat terlebih dahulu`,
+        reason: `Akun ${formatScheduleAllPlatformLabel(platform)} @${identity} belum terpasang ke slot HP — pasang di Account → Devices terlebih dahulu`,
       })
       continue
     }
@@ -335,6 +352,10 @@ export async function scheduleAllPlatformsForContent(
       }
     }
   }
+
+  // The planner calls a Content ready from the rendered caption template, before anyone
+  // opened it in the Workspace. Create that same default draft here so dispatch can read it.
+  await getOrCreatePublication(db, content.id)
 
   const prepared: Array<{
     platform: (typeof SCHEDULE_ALL_PLATFORM_ORDER)[number]

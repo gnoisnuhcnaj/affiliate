@@ -27,6 +27,8 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { SETTINGS_ROW } from '@/lib/settings-list-styles'
+import { cn } from '@/lib/utils'
 import type { UploadableProduct } from './content-upload-sheet'
 
 /**
@@ -43,7 +45,10 @@ export function ContentProductsTable({
   onChange,
   readOnly = false,
   showEmptyHint = true,
+  list = false,
 }: {
+  /** Settings-row look for a grouped card instead of the bordered table. */
+  list?: boolean
   /** Full registered catalog to pick from. */
   products: UploadableProduct[]
   /** Currently featured products, ordered (primary first). */
@@ -94,9 +99,45 @@ export function ContentProductsTable({
     onChange(next)
   }
 
+  const actions = (p: UploadableProduct, index: number) => (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon-sm" aria-label={`Aksi produk ${p.name}`}>
+          <MoreVertical />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem disabled={index === 0} onClick={() => move(index, index - 1)}>
+          <ArrowUp />
+          Naikkan
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          disabled={index === selected.length - 1}
+          onClick={() => move(index, index + 1)}
+        >
+          <ArrowDown />
+          Turunkan
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem variant="destructive" onClick={() => removeAt(index)}>
+          <Trash2 />
+          Hapus
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+
   return (
-    <div className="flex flex-col gap-2">
-      {selected.length > 0 ? (
+    <div className={cn('flex flex-col', !list && 'gap-2')}>
+      {list ? (
+        selected.map((p, index) => (
+          <div key={p.id} className={cn(SETTINGS_ROW, 'flex pr-3')}>
+            <span className="min-w-0 flex-1 truncate">{p.name}</span>
+            <span className="max-w-[35%] shrink-0 truncate text-muted-foreground">{p.brand}</span>
+            {!readOnly && actions(p, index)}
+          </div>
+        ))
+      ) : selected.length > 0 ? (
         <div className="overflow-x-auto rounded-md border">
           <Table>
             <TableHeader>
@@ -117,31 +158,7 @@ export function ContentProductsTable({
                   </TableCell>
                   {!readOnly && (
                     <TableCell className="w-12 min-w-12 max-w-12 px-2 text-right">
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="icon-sm" aria-label={`Aksi produk ${p.name}`}>
-                            <MoreVertical />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem disabled={index === 0} onClick={() => move(index, index - 1)}>
-                            <ArrowUp />
-                            Naikkan
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            disabled={index === selected.length - 1}
-                            onClick={() => move(index, index + 1)}
-                          >
-                            <ArrowDown />
-                            Turunkan
-                          </DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem variant="destructive" onClick={() => removeAt(index)}>
-                            <Trash2 />
-                            Hapus
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
+                      {actions(p, index)}
                     </TableCell>
                   )}
                 </TableRow>
@@ -166,7 +183,11 @@ export function ContentProductsTable({
           }}
         >
           <PopoverTrigger asChild>
-            <Button variant="outline" size="sm" className="w-fit">
+            <Button
+              variant={list ? 'ghost' : 'outline'}
+              size="sm"
+              className={list ? 'h-13 w-full justify-start gap-2.5 rounded-none px-5 text-base font-normal text-sky-600 hover:text-sky-600 sm:text-[15px] dark:text-sky-400' : 'w-fit'}
+            >
               <Plus />
               Tambah produk
             </Button>

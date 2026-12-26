@@ -2,7 +2,7 @@
 
 **What to build:** memilih Content menampilkan tepat satu caption dan komentar bersama, mandatory links seluruh produk, save/reload aman, dengan shell accordion asli ReUI.
 **Blocked by:** 01 — policy affiliate + legacy snapshot harus resolved.
-**Status:** ready-for-agent
+**Status:** resolved (2026-12-24)
 
 ## Vertical slice
 
@@ -36,3 +36,7 @@ Queue build + persistence regression, shared service/route contract tests, brows
 ## Stop boundary
 
 Selesai tiket ini belum berarti auto posting siap. Tombol harus jujur unavailable selama backend two-stage belum siap, bukan memanggil old text-only dispatch.
+
+## Comments
+
+- 2026-12-24: draft bersama di `lib/publication-draft.ts` (ADR-0027). Dicocokkan dengan kode; kriteria di atas tidak diuji ulang satu per satu.

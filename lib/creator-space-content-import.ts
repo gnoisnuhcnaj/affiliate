@@ -4,7 +4,7 @@ import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
 import { accounts, autoSchedulePublications, contentProducts, contentSlides, contents, creators, creatorSpaceImportAttempts, creatorSpaceSubmissionRevisions, creatorSpaceSubmissions, products, stagedMediaUploads, teamMembers } from '@/db/schema'
 import { buildQueueForContent } from './api-auto-schedule'
-import { normalizeUsername } from './auto-schedule'
+import { accountIdentityKey, normalizeUsername } from './auto-schedule'
 import { getOrCreatePublication } from './publication-draft'
 import { downloadDriveMedia } from './drive-media-import'
 import { mediaObjectIdentity, probeStorageObject, r2Configured, uploadImportedMedia } from './r2'
@@ -30,6 +30,8 @@ interface ImportInput {
   tagIds?: string[]
   accountUsername?: string | null
   caption?: string | null
+  /** Opening text of the link comment / second Threads post. */
+  secondCaption?: string | null
   preparePublication?: boolean
 }
 
@@ -37,8 +39,8 @@ async function resolveActiveAccountHandle(db: DbConnection, raw: string | null |
   if (!raw || !raw.trim()) return null
   const normalized = normalizeUsername(raw)
   if (!normalized) return null
-  const activeAccounts = await db.select({ username: accounts.username }).from(accounts).where(isNull(accounts.archivedAt))
-  const found = activeAccounts.some((account) => normalizeUsername(account.username) === normalized)
+  const activeAccounts = await db.select({ username: accounts.username, groupName: accounts.groupName }).from(accounts).where(isNull(accounts.archivedAt))
+  const found = activeAccounts.some((account) => accountIdentityKey(account) === normalized || normalizeUsername(account.username) === normalized)
   if (!found) throw new Error('Akun Konten tidak ditemukan atau sudah diarsipkan')
   return normalized
 }
@@ -327,10 +329,11 @@ export async function registerCreatorSpaceContent(db: DbConnection, submissionId
       const byId = new Map(validatedProducts.map((product) => [product.id, product]))
       const fallbackCaption = input.productIds.map((pid) => byId.get(pid)?.name).filter(Boolean).join(', ')
       const targetCaption = explicitCaption || (draft.caption.trim() || fallbackCaption)
-      if (draft.lockedAt === null && targetCaption && targetCaption !== draft.caption) {
+      const secondCaption = input.secondCaption?.trim() ?? ''
+      if (draft.lockedAt === null && ((targetCaption && targetCaption !== draft.caption) || secondCaption)) {
         await db
           .update(autoSchedulePublications)
-          .set({ caption: targetCaption, updatedAt: new Date().toISOString() })
+          .set({ caption: targetCaption, ...(secondCaption ? { commentText: secondCaption } : {}), updatedAt: new Date().toISOString() })
           .where(eq(autoSchedulePublications.id, draft.id))
       }
       if (normalizedAccountUsername) {

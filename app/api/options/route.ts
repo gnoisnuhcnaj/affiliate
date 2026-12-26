@@ -2,6 +2,7 @@ import { and, asc, desc, eq, isNull } from 'drizzle-orm'
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
 import { accounts, contentProducts, contents, productAffiliateLinks, products, teamMembers } from '@/db/schema'
+import { getAccountCrossPostPrefsMap } from '@/lib/account-crosspost-prefs'
 import { requirePagePermission } from '@/lib/api-auth-middleware'
 import { effectiveProductLinks } from '@/lib/products'
 import { getCaptionTemplate } from '@/lib/settings'
@@ -41,7 +42,13 @@ async function listProductOptions(db: Awaited<ReturnType<typeof getDbOrThrow>>) 
       directTiktokLink: product.tiktokLink,
       affiliateLinks: linksByProduct.get(product.id) ?? [],
     })
-    return { ...product, effectiveShopeeLink: effective.shopee, effectiveTiktokLink: effective.tiktok }
+    return {
+      ...product,
+      effectiveShopeeLink: effective.shopee,
+      effectiveTiktokLink: effective.tiktok,
+      // Scheduling refuses a direct catalog link, so forms must tell the two apart.
+      affiliateShopeeLink: linksByProduct.get(product.id)?.find((link) => link.platform === 'shopee')?.link ?? null,
+    }
   })
 }
 
@@ -50,6 +57,19 @@ async function listActiveMembers(db: Awaited<ReturnType<typeof getDbOrThrow>>) {
     .from(teamMembers)
     .where(and(eq(teamMembers.type, 'human'), eq(teamMembers.status, 'active')))
     .orderBy(desc(teamMembers.createdAt))
+}
+
+/** Active Akun with a yes/no on whether Threads can go out through Buffer. */
+async function listRegisterAccounts(db: Awaited<ReturnType<typeof getDbOrThrow>>) {
+  const rows = await db
+    .select({ id: accounts.id, username: accounts.username, groupName: accounts.groupName, platform: accounts.platform, tiktokCartStatus: accounts.tiktokCartStatus, archivedAt: accounts.archivedAt, tool: accounts.automateTool, integrationId: accounts.postnifyIntegrationId, connection: accounts.postnifyStatus })
+    .from(accounts)
+    .where(isNull(accounts.archivedAt))
+    .orderBy(desc(accounts.createdAt))
+  return rows.map(({ tool, integrationId, connection, ...account }) => ({
+    ...account,
+    bufferReady: tool === 'buffer' && !!integrationId && connection === 'connected',
+  }))
 }
 
 async function listAccountOptions(db: Awaited<ReturnType<typeof getDbOrThrow>>) {
@@ -74,12 +94,13 @@ export async function GET(request: Request) {
   try {
     const db = await getDbOrThrow()
     if (scope === 'content') {
-      const [options, accountOptions, members, deviceSlots, captionTemplate] = await Promise.all([
+      const [options, accountOptions, members, deviceSlots, captionTemplate, crossPostPrefs] = await Promise.all([
         listProductOptions(db),
-        listAccountOptions(db),
+        listRegisterAccounts(db),
         listActiveMembers(db),
         getAccountDeviceSlotMap(db),
         getCaptionTemplate(db),
+        getAccountCrossPostPrefsMap(db),
       ])
       return NextResponse.json({
         options,
@@ -87,6 +108,7 @@ export async function GET(request: Request) {
         members,
         deviceSlots: Object.fromEntries(deviceSlots),
         captionTemplate,
+        crossPostPrefs,
       })
     }
 

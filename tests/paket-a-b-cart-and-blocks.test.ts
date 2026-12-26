@@ -850,7 +850,7 @@ describe('Paket B — 1-Hour Account Session Blocks, Schedule All, Missed-Window
     }
   })
 
-  it('gates TikTok content_upload productNames on tiktokCartStatus=ready and confirms in-upload cart atomically (B.4)', async () => {
+  it('keeps TikTok content_upload organic even on a cart-ready account, and still records an in-upload cart reported by an older connector (B.4)', async () => {
     const db = await createTestDb()
     const env = await seedWave1Workspace(db)
 
@@ -877,7 +877,8 @@ describe('Paket B — 1-Hour Account Session Blocks, Schedule All, Missed-Window
       orgNow + 10_000,
     )
 
-    // 2. Account marked `ready` receives productNames and confirms cartConfirmed + unggahan_cart_products when cartAttached=true.
+    // 2. A `ready` account is organic first too (ADR-0094). A job claimed before that change may still report
+    //    cartAttached=true, and that must keep confirming cartConfirmed + unggahan_cart_products.
     expect(await updateAccount(db, 'acc-s-tt', { tiktokCartStatus: 'ready' })).toBe('ok')
     await env.seedContent('c-b4-ready', '411-R', 'sliceoflivou')
     const qReady = await ensureQueueRowForPlatform(db, 'c-b4-ready', 'tiktok')
@@ -885,7 +886,7 @@ describe('Paket B — 1-Hour Account Session Blocks, Schedule All, Missed-Window
 
     const readyNow = Date.parse('2099-12-08T10:01:00+07:00')
     const [readyJob] = await pollDueMobileUploadJobs(db, env.scope, [env.serialA], readyNow)
-    expect(readyJob?.productNames).toEqual(['Serum Glow 30ml'])
+    expect(readyJob?.productNames).toEqual([])
 
     const completed = await completeMobileUploadJob(
       db,

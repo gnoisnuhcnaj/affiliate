@@ -40,7 +40,7 @@ import {
 import { getQueueRow } from './api-auto-schedule'
 import { createUnggahan, normalizePostUrl, updateUnggahan } from './api-unggahan'
 import { recordSnapshot } from './api-unggahan-metrics'
-import { normalizeUsername } from './auto-schedule'
+import { accountIdentityKey, normalizeUsername } from './auto-schedule'
 import { readAuthJson } from './auth/request-security'
 import type { MobileExecutionState, SubmissionSnapshot } from './buffer-recovery-types'
 import {
@@ -51,9 +51,19 @@ import {
   type DevicePlatformSessionStatus,
   type MobileMcpPlatform,
 } from './device-slot-types'
+import { NEW_PHONE_NAME } from '@/connector/protocol/usb-phones'
 import { detectPlatformByMarker } from './link-validation'
 import { recordConnectorBridgeRuntime } from './connector-bridge-status'
 import { getMobileCalibrationConfig } from './mobile-calibration-server'
+import { decodeFailureScreenshot, privateMobileScreenshotObjectKey } from './mobile-failure-screenshot'
+import {
+  completeFlowPreparation,
+  completeFlowRun,
+  openUploadFlowRun,
+  pollDueFlowRuns,
+  reportConnectorFlowStep,
+} from './mobile-flow-runs'
+import { listPhonesInCalibration } from './mobile-flows'
 import { authenticateMobileUploadBridge } from './mobile-upload-media'
 import { syncRowStatus } from './publication-dispatch'
 import { composeCommentBlocks, listPublicationLinks } from './publication-draft'
@@ -76,60 +86,6 @@ import {
 const ACTIVE_JOB_PREFIX = 'mobile_upload:'
 const ACTIVE_CART_JOB_PREFIX = 'tiktok_cart:'
 const PRIVATE_NO_STORE = { 'Cache-Control': 'private, no-store' } as const
-const MAX_FAILURE_SCREENSHOT_BYTES = 5 * 1024 * 1024
-const PRIVATE_MOBILE_SCREENSHOT_PREFIX = 'private/mobile-screenshots/'
-
-function privateMobileScreenshotObjectKey(
-  uniqueId: string,
-  extension: 'png' | 'jpg' | 'webp',
-): string {
-  if (!/^[A-Za-z0-9_-]+$/.test(uniqueId)) {
-    throw new WorkspaceInputError('Identitas screenshot HP tidak valid')
-  }
-  return `${PRIVATE_MOBILE_SCREENSHOT_PREFIX}${uniqueId}.${extension}`
-}
-
-interface DecodedFailureScreenshot {
-  bytes: Uint8Array
-  ext: 'png' | 'jpg' | 'webp'
-  contentType: 'image/png' | 'image/jpeg' | 'image/webp'
-}
-
-function decodeFailureScreenshot(base64: string): DecodedFailureScreenshot {
-  const cleaned = base64.trim().replace(/^data:image\/[a-z0-9.+-]+;base64,/i, '').replace(/\s+/g, '')
-  if (!cleaned || !/^[A-Za-z0-9+/=]+$/.test(cleaned)) {
-    throw new WorkspaceInputError('Screenshot kegagalan HP tidak valid atau melebihi batas 5 MB')
-  }
-  const bytes = Buffer.from(cleaned, 'base64')
-  if (bytes.byteLength === 0 || bytes.byteLength > MAX_FAILURE_SCREENSHOT_BYTES) {
-    throw new WorkspaceInputError('Screenshot kegagalan HP tidak valid atau melebihi batas 5 MB')
-  }
-  const isPng =
-    bytes.byteLength >= 8 &&
-    bytes[0] === 0x89 &&
-    bytes[1] === 0x50 &&
-    bytes[2] === 0x4e &&
-    bytes[3] === 0x47 &&
-    bytes[4] === 0x0d &&
-    bytes[5] === 0x0a &&
-    bytes[6] === 0x1a &&
-    bytes[7] === 0x0a
-  if (isPng) return { bytes, ext: 'png', contentType: 'image/png' }
-  const isJpeg = bytes.byteLength >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
-  if (isJpeg) return { bytes, ext: 'jpg', contentType: 'image/jpeg' }
-  const isWebp =
-    bytes.byteLength >= 12 &&
-    bytes[0] === 0x52 &&
-    bytes[1] === 0x49 &&
-    bytes[2] === 0x46 &&
-    bytes[3] === 0x46 &&
-    bytes[8] === 0x57 &&
-    bytes[9] === 0x45 &&
-    bytes[10] === 0x42 &&
-    bytes[11] === 0x50
-  if (isWebp) return { bytes, ext: 'webp', contentType: 'image/webp' }
-  throw new WorkspaceInputError('Screenshot kegagalan HP harus berupa PNG, JPEG, atau WebP')
-}
 
 function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex')
@@ -368,9 +324,12 @@ export async function pollDueMobileUploadJobs(
         const nextBattery = telemetry.batteryPercent ?? freshDevice.batteryPercent
         const nextStorage = telemetry.freeStorageMb ?? freshDevice.freeStorageMb
         const nextLocked = telemetry.screenLocked ?? freshDevice.screenLocked
+        const nextName =
+          freshDevice.name === NEW_PHONE_NAME ? (telemetry.name ?? freshDevice.name) : freshDevice.name
         await tx
           .update(workspaceDevices)
           .set({
+            name: nextName,
             batteryPercent: nextBattery,
             freeStorageMb: nextStorage,
             screenLocked: nextLocked,
@@ -385,6 +344,7 @@ export async function pollDueMobileUploadJobs(
           )
         freshDevice = {
           ...freshDevice,
+          name: nextName,
           batteryPercent: nextBattery,
           freeStorageMb: nextStorage,
           screenLocked: nextLocked,
@@ -560,8 +520,8 @@ export async function pollDueMobileUploadJobs(
             attemptNumber: autoScheduleStages.attemptNumber,
             submissionSnapshot: autoScheduleStages.submissionSnapshot,
             username: accounts.username,
+            groupName: accounts.groupName,
             accountArchivedAt: accounts.archivedAt,
-            tiktokCartStatus: accounts.tiktokCartStatus,
             createdAt: autoScheduleStages.createdAt,
           })
           .from(autoScheduleStages)
@@ -591,6 +551,7 @@ export async function pollDueMobileUploadJobs(
             executionState: tiktokCartJobs.executionState,
             createdAt: tiktokCartJobs.createdAt,
             username: accounts.username,
+            groupName: accounts.groupName,
             accountArchivedAt: accounts.archivedAt,
             tiktokCartStatus: accounts.tiktokCartStatus,
             linkUpload: unggahans.linkUpload,
@@ -640,7 +601,9 @@ export async function pollDueMobileUploadJobs(
           const isCommentStage = candidate.stageKind === 'comment'
           const attemptKind = isCommentStage ? 'comment' : 'main'
           const execJobKind = isCommentStage ? ('mobile_comment' as const) : ('content_upload' as const)
+          // `identity` is the handle the phone switches to; hour blocks belong to the group.
           const identity = normalizeUsername(candidate.username)
+          const blockIdentity = accountIdentityKey(candidate)
           const slot = lookupDeviceSlot(slotMap, {
             id: candidate.accountId,
             platform: candidate.platform,
@@ -679,7 +642,7 @@ export async function pollDueMobileUploadJobs(
 
           const missedMessage = checkMissedScheduleWindow(
             candidate.scheduledAt!,
-            identity,
+            blockIdentity,
             activeDeviceEntries,
             now,
           )
@@ -821,7 +784,7 @@ export async function pollDueMobileUploadJobs(
                 caption: candidate.queueCaption,
                 deviceId: freshDevice.id,
                 slotNumber: slot.slotNumber,
-                identityUsername: identity,
+                identityUsername: blockIdentity,
               }),
               reply: commentBody,
               execution,
@@ -887,7 +850,8 @@ export async function pollDueMobileUploadJobs(
           }
 
           const bundledComment =
-            candidate.platform === 'facebook' || candidate.platform === 'instagram'
+            // Instagram links in comments are not clickable, so its post is caption only (ADR-0094).
+            candidate.platform === 'facebook'
               ? await resolveSelfCommentForContent(
                   tx,
                   candidate.contentId,
@@ -914,7 +878,7 @@ export async function pollDueMobileUploadJobs(
               caption: candidate.queueCaption,
               deviceId: freshDevice.id,
               slotNumber: slot.slotNumber,
-              identityUsername: identity,
+              identityUsername: blockIdentity,
             }),
             ...(bundledComment ? { reply: bundledComment } : {}),
             execution,
@@ -953,10 +917,8 @@ export async function pollDueMobileUploadJobs(
               ),
             )
 
-          // Organic-first TikTok default: only attach products during content_upload when account is reviewed `ready`.
-          const includeProductNames =
-            candidate.platform !== 'tiktok' || candidate.tiktokCartStatus === 'ready'
-          const featured = includeProductNames
+          // TikTok always goes out organic; its cart follows through the cart queue (ADR-0080, ADR-0094).
+          const featured = candidate.platform !== 'tiktok'
             ? await tx
                 .select({ productName: contentProducts.productName })
                 .from(contentProducts)
@@ -992,6 +954,7 @@ export async function pollDueMobileUploadJobs(
         const cartJob = item.data
         if (cartJob.executionState) continue
         const identity = normalizeUsername(cartJob.username)
+        const blockIdentity = accountIdentityKey(cartJob)
         const slot = lookupDeviceSlot(slotMap, {
           id: cartJob.accountId,
           platform: 'tiktok',
@@ -1045,7 +1008,7 @@ export async function pollDueMobileUploadJobs(
 
         const missedMessage = checkMissedScheduleWindow(
           cartJob.scheduledAt,
-          identity,
+          blockIdentity,
           activeDeviceEntries,
           now,
         )
@@ -1330,6 +1293,53 @@ export async function checkpointMobileUploadJob(
 
     return { ok: true as const, leaseExpiresAt }
   })
+}
+
+/** The video upload a connector is holding right now, or null when a stored flow cannot serve it. */
+async function resolveClaimedUpload(
+  db: DbConnection,
+  scope: VerifiedBridgeScope,
+  input: { stageId: string; deviceSerial: string; claimToken: string },
+) {
+  const [claimed] = await db
+    .select({
+      deviceId: workspaceDevices.id,
+      generation: workspaceBridges.generation,
+      snapshot: autoScheduleStages.submissionSnapshot,
+      kind: autoScheduleStages.kind,
+      platform: autoScheduleQueue.platform,
+      contentId: autoScheduleQueue.contentId,
+      accountId: autoScheduleQueue.accountId,
+      jenis: contents.jenis,
+    })
+    .from(autoScheduleStages)
+    .innerJoin(autoScheduleQueue, eq(autoScheduleQueue.id, autoScheduleStages.queueId))
+    .innerJoin(contents, eq(contents.id, autoScheduleQueue.contentId))
+    .innerJoin(
+      workspaceDevices,
+      and(
+        eq(workspaceDevices.workspaceId, scope.workspaceId),
+        eq(workspaceDevices.bridgeId, scope.bridgeId),
+        eq(workspaceDevices.serial, input.deviceSerial),
+        eq(workspaceDevices.activeJobId, activeJobTag(input.stageId)),
+      ),
+    )
+    .innerJoin(
+      workspaceBridges,
+      and(eq(workspaceBridges.id, scope.bridgeId), isNull(workspaceBridges.revokedAt)),
+    )
+    .where(and(eq(autoScheduleStages.id, input.stageId), eq(autoScheduleStages.status, 'progress')))
+    .limit(1)
+  if (
+    !claimed ||
+    claimed.generation !== scope.generation ||
+    claimed.snapshot?.execution?.claimHash !== sha256(input.claimToken)
+  ) {
+    throw new WorkspaceConflictError('Claim job HP tidak lagi berlaku')
+  }
+  const { deviceId, platform, contentId, accountId } = claimed
+  if (claimed.kind !== 'main' || claimed.jenis !== 'reel') return null
+  return { workspaceId: scope.workspaceId, deviceId, platform, contentId, accountId }
 }
 
 /** Finalize a claimed Mobile MCP job (`published` creating/updating `Unggahan`, `failed`, or `uncertain`) and release the device lease. */
@@ -1801,6 +1811,15 @@ export async function completeMobileUploadJob(
     if (!row) throw new WorkspaceNotFoundError('Baris antrean tidak ditemukan')
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${row.id}))`)
 
+    // The snapshot's `identityUsername` may be a group label; session health and
+    // execution logs must carry the handle that was actually used on the phone.
+    const [account] = await tx
+      .select({ username: accounts.username })
+      .from(accounts)
+      .where(eq(accounts.id, row.accountId))
+      .limit(1)
+    const accountHandle = account?.username ?? ''
+
     const nextSnapshot: SubmissionSnapshot = {
       ...stage.submissionSnapshot!,
       execution: null,
@@ -1885,7 +1904,7 @@ export async function completeMobileUploadJob(
           contentId: row.contentId,
           contentCode: contentMeta?.contentCode ?? null,
           platform: row.platform,
-          accountUsername: nextSnapshot.identityUsername ?? '',
+          accountUsername: accountHandle,
           scheduledAt: stage.scheduledAt,
           startedAt: execution.claimedAt,
           now,
@@ -1896,7 +1915,7 @@ export async function completeMobileUploadJob(
           workspaceId: scope.workspaceId,
           deviceId: freshDevice.id,
           accountId: row.accountId,
-          accountUsername: nextSnapshot.identityUsername ?? '',
+          accountUsername: accountHandle,
           platform: row.platform,
           outcome: 'published',
           nowIso,
@@ -1961,7 +1980,7 @@ export async function completeMobileUploadJob(
         contentId: row.contentId,
         contentCode: contentMeta?.contentCode ?? null,
         platform: row.platform,
-        accountUsername: nextSnapshot.identityUsername ?? '',
+        accountUsername: accountHandle,
         scheduledAt: stage.scheduledAt,
         startedAt: execution.claimedAt,
         now,
@@ -1974,7 +1993,7 @@ export async function completeMobileUploadJob(
         workspaceId: scope.workspaceId,
         deviceId: freshDevice.id,
         accountId: row.accountId,
-        accountUsername: nextSnapshot.identityUsername ?? '',
+        accountUsername: accountHandle,
         platform: row.platform,
         outcome: input.outcome,
         failureCode,
@@ -2195,7 +2214,7 @@ export async function completeMobileUploadJob(
             contentId: row.contentId,
             contentCode: contentMeta?.contentCode ?? null,
             platform: row.platform,
-            accountUsername: nextSnapshot.identityUsername ?? '',
+            accountUsername: accountHandle,
             scheduledAt: stage.scheduledAt,
             startedAt: execution.claimedAt,
             now,
@@ -2281,7 +2300,7 @@ export async function completeMobileUploadJob(
             contentId: row.contentId,
             contentCode: contentMeta?.contentCode ?? null,
             platform: row.platform,
-            accountUsername: nextSnapshot.identityUsername ?? '',
+            accountUsername: accountHandle,
             scheduledAt: stage.scheduledAt,
             startedAt: execution.claimedAt,
             now,
@@ -2304,7 +2323,7 @@ export async function completeMobileUploadJob(
         contentId: row.contentId,
         contentCode: contentMeta?.contentCode ?? null,
         platform: row.platform,
-        accountUsername: nextSnapshot.identityUsername ?? '',
+        accountUsername: accountHandle,
         scheduledAt: stage.scheduledAt,
         startedAt: execution.claimedAt,
         now,
@@ -2315,7 +2334,7 @@ export async function completeMobileUploadJob(
         workspaceId: scope.workspaceId,
         deviceId: freshDevice.id,
         accountId: row.accountId,
-        accountUsername: nextSnapshot.identityUsername ?? '',
+        accountUsername: accountHandle,
         platform: row.platform,
         outcome: 'published',
         nowIso,
@@ -2385,7 +2404,7 @@ export async function completeMobileUploadJob(
       contentId: row.contentId,
       contentCode: failedContentMeta?.contentCode ?? null,
       platform: row.platform,
-      accountUsername: nextSnapshot.identityUsername ?? '',
+      accountUsername: accountHandle,
       scheduledAt: stage.scheduledAt,
       startedAt: execution.claimedAt,
       now,
@@ -2398,7 +2417,7 @@ export async function completeMobileUploadJob(
       workspaceId: scope.workspaceId,
       deviceId: freshDevice.id,
       accountId: row.accountId,
-      accountUsername: nextSnapshot.identityUsername ?? '',
+      accountUsername: accountHandle,
       platform: row.platform,
       outcome: input.outcome,
       failureCode,
@@ -2428,6 +2447,9 @@ const METRICS_SYNC_TIKTOK_UNCARTED_ATTEMPT_MS = 30 * 60_000
 const METRICS_SYNC_RECENT_MAX_AGE_MS = 7 * 24 * 60 * 60_000
 const METRICS_SYNC_RECENT_STALE_MS = 6 * 60 * 60_000
 const METRICS_SYNC_RECENT_ATTEMPT_MS = 60 * 60_000
+/** After the first week once a day is enough, up to the 30-day comparison on Uploaded (ADR-0099). */
+const METRICS_SYNC_OLDER_MAX_AGE_MS = 32 * 24 * 60 * 60_000
+const METRICS_SYNC_OLDER_STALE_MS = 24 * 60 * 60_000
 
 /**
  * Selects read-only post metrics sync tasks for idle Android phones on this bridge.
@@ -2549,6 +2571,8 @@ export async function pollDueMobileMetricsSync(
   const busySoonIds = new Set<string>()
   for (const row of upcomingStages) if (row.deviceId) busySoonIds.add(row.deviceId)
   for (const row of upcomingCarts) busySoonIds.add(row.deviceId)
+  // An agent is learning a flow on this phone; opening another app would throw it off.
+  for (const deviceId of await listPhonesInCalibration(db, eligibleIds, now)) busySoonIds.add(deviceId)
 
   const freeDevices = eligibleDevices.filter((d) => !busySoonIds.has(d.id))
   if (freeDevices.length === 0) return []
@@ -2652,6 +2676,12 @@ export async function pollDueMobileMetricsSync(
       sinceAttemptMs >= METRICS_SYNC_RECENT_ATTEMPT_MS
     ) {
       priority = 2
+    } else if (
+      ageMs <= METRICS_SYNC_OLDER_MAX_AGE_MS &&
+      staleMs >= METRICS_SYNC_OLDER_STALE_MS &&
+      sinceAttemptMs >= METRICS_SYNC_RECENT_ATTEMPT_MS
+    ) {
+      priority = 3
     }
 
     if (priority === null) continue
@@ -3118,6 +3148,8 @@ export async function pollDueDeviceAccountChecks(
   const busySoonIds = new Set<string>()
   for (const row of upcomingStages) if (row.deviceId) busySoonIds.add(row.deviceId)
   for (const row of upcomingCarts) busySoonIds.add(row.deviceId)
+  // An agent is learning a flow on this phone; opening another app would throw it off.
+  for (const deviceId of await listPhonesInCalibration(db, eligibleIds, now)) busySoonIds.add(deviceId)
 
   const dueChecks: ClaimedDeviceAccountCheck[] = []
   const manualClaimedIds: string[] = []
@@ -3473,6 +3505,30 @@ export async function handleMobileUploadJobsRequest(
     if (payload.action === 'complete_account_check') {
       const result = await completeDeviceAccountCheck(db, scope, payload, now)
       return NextResponse.json(result, { headers: PRIVATE_NO_STORE })
+    }
+    if (payload.action === 'poll_due_flow_runs') {
+      const work = await pollDueFlowRuns(db, scope, payload.idleSerials, now)
+      return NextResponse.json(work, { headers: PRIVATE_NO_STORE })
+    }
+    if (payload.action === 'complete_flow_preparation') {
+      await completeFlowPreparation(db, scope, payload, now)
+      return NextResponse.json({ ok: true }, { headers: PRIVATE_NO_STORE })
+    }
+    if (payload.action === 'get_upload_flow') {
+      const target = await resolveClaimedUpload(db, scope, payload)
+      const flow = target ? await openUploadFlowRun(db, target, now) : null
+      return NextResponse.json({ flow }, { headers: PRIVATE_NO_STORE })
+    }
+    if (payload.action === 'report_flow_step') {
+      await reportConnectorFlowStep(db, scope, payload, now)
+      return NextResponse.json({ ok: true }, { headers: PRIVATE_NO_STORE })
+    }
+    if (payload.action === 'complete_flow_run') {
+      await completeFlowRun(db, scope, payload, now, {
+        storageReady: deps?.storageReady,
+        storeScreenshot: deps?.storeScreenshot,
+      })
+      return NextResponse.json({ ok: true }, { headers: PRIVATE_NO_STORE })
     }
     const result = await completeMobileUploadJob(db, scope, payload, now, {
       storageReady: deps?.storageReady,

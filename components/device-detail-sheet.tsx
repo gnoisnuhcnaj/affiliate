@@ -43,6 +43,7 @@ import {
 } from '@/components/ui/sheet'
 import { Switch } from '@/components/ui/switch'
 import type { PlatformCalibrationOverrides } from '@/connector/protocol/mobile-calibration'
+import { MOBILE_FLOW_TARGETS, type MobileFlowKind } from '@/connector/protocol/mobile-flow'
 import {
   doesDetectedHandleMatchAccount,
   getBrokenDeviceSlotIssue,
@@ -54,6 +55,7 @@ import {
   type DevicePlatformStateView,
   type MobileMcpPlatform,
 } from '@/lib/device-slot-types'
+import { describePhoneJob, needsCalibration, type LastPhoneJob } from '@/lib/phone-job-status'
 import { cn } from '@/lib/utils'
 import {
   ComputerOsTile,
@@ -68,6 +70,7 @@ import {
   formatRelativeSyncedLabel,
   getPhoneBrand,
 } from './accounts-shared-ui'
+import { DeviceFlowPanel } from './device-flow-panel'
 
 const SLOTS_ENDPOINT = '/api/internal-inventory/device-slots'
 
@@ -164,15 +167,10 @@ const PLATFORM_CALIBRATION_MODULES: Record<
     },
     {
       key: 'upload',
+      // Shopee attaches its products while uploading, so there is no separate cart module.
       label: 'Upload Konten',
-      stepsHint: 'Shopee Video (+) · Galeri · Lanjut · Caption · Posting',
-      roles: ['create', 'gallery', 'next', 'caption', 'publish', 'popupDismiss', 'share', 'copyLink'],
-    },
-    {
-      key: 'product_cart',
-      label: 'Keranjang Produk',
-      stepsHint: 'Tambah Produk Affiliate · Pilih Produk · Simpan',
-      roles: ['cartMoreMenu', 'cartEdit', 'cartAddLink', 'cartSave'],
+      stepsHint: 'Shopee Video (+) · Galeri · Lanjut · Produk · Caption · Posting',
+      roles: ['create', 'gallery', 'next', 'caption', 'publish', 'popupDismiss', 'cartAddLink', 'cartSave'],
     },
   ],
   instagram: [
@@ -216,6 +214,27 @@ const PLATFORM_CALIBRATION_MODULES: Record<
     },
   ],
 }
+
+const hasUploadFlow = (platform: MobileMcpPlatform) =>
+  MOBILE_FLOW_TARGETS.some((flow) => flow.platform === platform && flow.kind === 'upload_post')
+
+/** The real job that proves a module works; switching accounts is proven by the account check. */
+const MODULE_JOB_KINDS: Partial<Record<string, LastPhoneJob['jobKind']>> = {
+  upload: 'content_upload',
+  product_cart: 'tiktok_cart',
+  comment_link: 'mobile_comment',
+}
+
+/** Accordion value of a module; an upload that can be taught lives in its own flow panel. */
+const moduleValue = (platform: MobileMcpPlatform, moduleKey: string) =>
+  moduleKey === 'upload' && hasUploadFlow(platform) ? 'upload_post' : moduleKey
+
+const JOB_TONE_TEXT = {
+  success: 'text-success',
+  destructive: 'text-destructive',
+  warning: 'text-warning',
+  muted: 'text-muted-foreground',
+} as const
 
 export function doesPlatformNeedCalibration(
   platform: MobileMcpPlatform,
@@ -303,17 +322,16 @@ export function ComputerDetailSheet({
       <Sheet open={open} onOpenChange={onOpenChange}>
         <SheetContent
           side="right"
-          className="flex w-full flex-col gap-0 overflow-y-auto p-6 data-[side=right]:w-full data-[side=right]:sm:max-w-xl"
+          className="flex w-full flex-col gap-0 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-xl"
         >
-          <SheetHeader className="sr-only">
-            <SheetTitle>{computer.displayName}</SheetTitle>
-            <SheetDescription>
-              Daftar Mobile Phone terhubung dan pengaturan Windows Connector.
-            </SheetDescription>
-          </SheetHeader>
-
-          <div className="flex w-full min-w-0 grow shrink-0 flex-col gap-6">
-            <div className="flex min-w-0 items-center gap-3 pr-8">
+          <div className="flex w-full min-w-0 grow shrink-0 flex-col gap-6 px-5 pb-5">
+            <SheetHeader className="-mx-5 -mb-3 flex-row items-center justify-start gap-3">
+              <div className="sr-only">
+              <SheetTitle>{computer.displayName}</SheetTitle>
+              <SheetDescription>
+                Daftar Mobile Phone terhubung dan pengaturan Windows Connector.
+              </SheetDescription>
+                </div>
               <ComputerOsTile os="windows" online={computer.online} size="default" />
               <div className="flex min-w-0 flex-col gap-0">
                 {editingName ? (
@@ -402,11 +420,11 @@ export function ComputerDetailSheet({
                   )}
                 </div>
               </div>
-            </div>
+            </SheetHeader>
 
             <section className="flex flex-col gap-3">
-              <div className="flex items-center justify-between gap-2">
-                <h4 className="text-sm leading-5 font-medium text-foreground">
+              <div className="flex items-center justify-between gap-2 pr-4">
+                <h4 className="px-4 text-sm leading-5 font-medium text-muted-foreground">
                   Connected Mobile Phone
                 </h4>
                 <Button
@@ -471,10 +489,10 @@ export function ComputerDetailSheet({
             </section>
 
             <section className="flex flex-col gap-3">
-              <h4 className="text-sm leading-5 font-medium text-foreground">
+              <h4 className="px-4 text-sm leading-5 font-medium text-muted-foreground">
                 Pengaturan Connector
               </h4>
-              <div className="flex flex-col gap-4 rounded-xl border bg-card p-4">
+              <div className="flex flex-col gap-4 rounded-[1.625rem] border bg-card dark:bg-muted/70 p-4">
                 <div className="flex items-center justify-between gap-4">
                   <div className="flex min-w-0 flex-col gap-1">
                     <span className="inline-flex items-center gap-2 text-sm leading-5 font-medium text-foreground">
@@ -519,12 +537,12 @@ export function ComputerDetailSheet({
               </div>
             </section>
 
-            <div className="mt-auto border-t border-border/60 pt-4">
+            <div className="mt-auto pt-4">
               <Button
                 type="button"
                 variant="destructive"
                 disabled={revokingBusy}
-                className="h-10 w-full rounded-xl"
+                className="h-12 w-full rounded-full text-base sm:text-[15px]"
                 onClick={() => setDisconnectOpen(true)}
               >
                 Putuskan
@@ -584,6 +602,10 @@ export interface DeviceDetailSheetProps {
   platformSlots: DevicePlatformAccountSlotView[]
   platformAccounts: AssignablePlatformAccountView[]
   calibrationPlatforms?: Partial<Record<MobileMcpPlatform, PlatformCalibrationOverrides>>
+  /** Calibrated flows that stopped matching the app screen on this phone. */
+  brokenFlows?: readonly { platform: MobileMcpPlatform; kind: MobileFlowKind }[]
+  /** Newest real job per platform and kind on this phone; what "works" is based on. */
+  lastJobs?: readonly LastPhoneJob[]
   checking: boolean
   onQueueCheck: (deviceId: string) => Promise<void>
   onRefresh: () => Promise<void>
@@ -602,6 +624,8 @@ export function DeviceDetailSheet({
   platformSlots,
   platformAccounts,
   calibrationPlatforms,
+  brokenFlows = [],
+  lastJobs = [],
   checking,
   onQueueCheck,
   onRefresh,
@@ -656,9 +680,19 @@ export function DeviceDetailSheet({
     slotsByPlatform.set(slot.platform, list)
   }
 
-  const errorPlatforms = DEVICE_CARD_PLATFORMS.filter((p) =>
-    doesPlatformNeedCalibration(p, platformStates, platformSlots),
-  )
+  const lastJobOf = (platform: MobileMcpPlatform, moduleKey: string) =>
+    lastJobs.find((job) => job.platform === platform && job.jobKind === MODULE_JOB_KINDS[moduleKey])
+  /** First part of this platform that a recalibration would repair. */
+  const failingModule = (platform: MobileMcpPlatform): string => {
+    if (doesPlatformNeedCalibration(platform, platformStates, platformSlots)) return 'account_switch'
+    const broken = brokenFlows.find((flow) => flow.platform === platform)
+    if (broken) return broken.kind
+    const mod = PLATFORM_CALIBRATION_MODULES[platform].find(({ key }) =>
+      needsCalibration(lastJobOf(platform, key)),
+    )
+    return mod ? moduleValue(platform, mod.key) : ''
+  }
+  const errorPlatforms = DEVICE_CARD_PLATFORMS.filter((p) => failingModule(p) !== '')
 
   const activePlatform =
     device.id in platformOpenByDevice
@@ -671,10 +705,7 @@ export function DeviceDetailSheet({
 
   const getActiveModule = (platform: MobileMcpPlatform): string => {
     const key = `${device.id}:${platform}`
-    if (key in moduleOpenByPlatform) return moduleOpenByPlatform[key]
-    return doesPlatformNeedCalibration(platform, platformStates, platformSlots)
-      ? 'account_switch'
-      : ''
+    return key in moduleOpenByPlatform ? moduleOpenByPlatform[key] : failingModule(platform)
   }
 
   const setActiveModule = (platform: MobileMcpPlatform, next: string) => {
@@ -783,6 +814,20 @@ export function DeviceDetailSheet({
     void onQueueCheck(device.id)
   }
 
+  const renderFlowPanel = (platform: MobileMcpPlatform, kind: MobileFlowKind) => (
+    <DeviceFlowPanel
+      key={`${device.id}:${kind}`}
+      deviceId={device.id}
+      displayName={displayName}
+      platform={platform}
+      platformLabel={DEVICE_PLATFORM_LABELS[platform]}
+      kind={kind}
+      lastJob={kind === 'upload_post' ? lastJobOf(platform, 'upload') : undefined}
+      live={isLive}
+      onChanged={onRefresh}
+    />
+  )
+
   const lastSyncedIso = checkMeta?.accountsCheckedAt ?? device.lastSeenAt
   const syncLabel = formatRelativeSyncedLabel(lastSyncedIso, now)
 
@@ -791,19 +836,18 @@ export function DeviceDetailSheet({
       <Sheet open={open} onOpenChange={handleOpenChange}>
         <SheetContent
           side="right"
-          className="flex w-full flex-col gap-0 overflow-y-auto p-6 data-[side=right]:w-full data-[side=right]:sm:max-w-xl"
+          className="flex w-full flex-col gap-0 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-xl"
         >
-          <SheetHeader className="sr-only">
-            <SheetTitle>{displayName}</SheetTitle>
-            <SheetDescription>
-              Pengaturan akun Combo 1 &amp; Combo 2, kalibrasi tombol aplikasi, dan spesifikasi
-              Mobile Phone.
-            </SheetDescription>
-          </SheetHeader>
-
-          <div className="flex w-full min-w-0 grow shrink-0 flex-col gap-6">
+          <div className="flex w-full min-w-0 grow shrink-0 flex-col gap-6 px-5 pb-5">
             {/* Header */}
-            <div className="flex min-w-0 items-center gap-3 pr-8">
+            <SheetHeader className="-mx-5 -mb-3 flex-row items-center justify-start gap-3">
+              <div className="sr-only">
+              <SheetTitle>{displayName}</SheetTitle>
+              <SheetDescription>
+                Pengaturan akun Combo 1 &amp; Combo 2, kalibrasi tombol aplikasi, dan spesifikasi
+                Mobile Phone.
+              </SheetDescription>
+                </div>
               <PhoneBrandTile
                 brand={getPhoneBrand(`${device.name} ${displayName}`)}
                 online={isLive}
@@ -886,13 +930,13 @@ export function DeviceDetailSheet({
                 )}
                 <p className="truncate text-sm leading-5 text-muted-foreground">Mobile Phone</p>
               </div>
-            </div>
+            </SheetHeader>
 
             {/* Combo 1 & Combo 2 */}
             {([1, 2] as const).map((comboNum) => (
               <section key={comboNum} className="flex flex-col gap-3">
-                <div className="flex items-center justify-between gap-2">
-                  <h4 className="text-sm leading-5 font-medium text-foreground">
+                <div className="flex items-center justify-between gap-2 pr-4">
+                  <h4 className="px-4 text-sm leading-5 font-medium text-muted-foreground">
                     Combo {comboNum}
                   </h4>
                   {comboNum === 1 && (
@@ -1086,8 +1130,8 @@ export function DeviceDetailSheet({
 
             {/* Section: Kalibrasi (2-level SmoothAccordion, 100% Agent-only, Calibrated / Perlu kalibrasi) */}
             <section className="flex flex-col gap-3">
-              <div className="flex items-center justify-between gap-2">
-                <h4 className="text-sm leading-5 font-medium text-foreground">Kalibrasi</h4>
+              <div className="flex items-center justify-between gap-2 pr-4">
+                <h4 className="px-4 text-sm leading-5 font-medium text-muted-foreground">Kalibrasi</h4>
                 <span className="text-xs leading-4 text-muted-foreground">
                   Khusus perangkat ini
                 </span>
@@ -1104,11 +1148,15 @@ export function DeviceDetailSheet({
                   const platformOverrides = calibrationPlatforms?.[platform]
                   const state = stateByPlatform.get(platform)
                   const slots = slotsByPlatform.get(platform) ?? []
-                  const platformNeedsCalibration = doesPlatformNeedCalibration(
+                  const accountCheckFailed = doesPlatformNeedCalibration(
                     platform,
                     platformStates,
                     platformSlots,
                   )
+                  const platformNeedsCalibration = failingModule(platform) !== ''
+                  const accountProven =
+                    state?.loginState === 'logged_in' || slots.some((slot) => slot.sessionStatus === 'verified')
+                  const platformProven = accountProven || lastJobs.some((job) => job.platform === platform)
 
                   return (
                     <SmoothAccordionItem key={platform} value={platform}>
@@ -1122,17 +1170,30 @@ export function DeviceDetailSheet({
                           <span className="w-20 shrink-0 text-sm leading-5 font-medium text-foreground">
                             {DEVICE_PLATFORM_LABELS[platform]}
                           </span>
-                          <span className="min-w-0 truncate text-xs leading-4 text-muted-foreground">
-                            {modules.map((m) => m.label).join(' · ')}
+                          <span className="hidden min-w-0 truncate text-xs leading-4 text-muted-foreground sm:inline">
+                            {[
+                              ...modules.map((m) => m.label),
+                              ...(MOBILE_FLOW_TARGETS.some((flow) => flow.platform === platform && flow.kind === 'read_metrics')
+                                ? ['Baca Performa']
+                                : []),
+                            ].join(' · ')}
                           </span>
                         </div>
                         <span
                           className={cn(
                             'shrink-0 text-xs leading-4 font-medium',
-                            platformNeedsCalibration ? 'text-destructive' : 'text-success',
+                            platformNeedsCalibration
+                              ? 'text-destructive'
+                              : platformProven
+                                ? 'text-success'
+                                : 'text-muted-foreground',
                           )}
                         >
-                          {platformNeedsCalibration ? 'Perlu kalibrasi' : 'Calibrated'}
+                          {platformNeedsCalibration
+                            ? 'Perlu kalibrasi'
+                            : platformProven
+                              ? 'Calibrated'
+                              : 'Belum dicoba'}
                         </span>
                       </SmoothAccordionTrigger>
 
@@ -1144,12 +1205,22 @@ export function DeviceDetailSheet({
                           onValueChange={(next) => setActiveModule(platform, next)}
                         >
                           {modules.map((mod) => {
+                            if (moduleValue(platform, mod.key) !== mod.key) {
+                              return renderFlowPanel(platform, 'upload_post')
+                            }
+                            const lastJob = lastJobOf(platform, mod.key)
+                            const provenByJobs = MODULE_JOB_KINDS[mod.key] !== undefined
+                            const status = provenByJobs
+                              ? describePhoneJob(lastJob)
+                              : accountProven
+                                ? ({ label: 'Calibrated', tone: 'success' } as const)
+                                : ({ label: 'Belum dicek', tone: 'muted' } as const)
                             const modHasError =
-                              mod.key === 'account_switch' && platformNeedsCalibration
+                              mod.key === 'account_switch' && accountCheckFailed
 
                             const historyEvents: Array<{
                               id: string
-                              kind: 'error' | 'calibrated' | 'verified'
+                              kind: 'error' | 'calibrated' | 'verified' | 'untried'
                               title: string
                               detail: string
                               timestampLabel: string
@@ -1196,7 +1267,29 @@ export function DeviceDetailSheet({
                                   ? formatWibTimestamp(platformOverrides.updatedAt)
                                   : 'Aktif',
                               })
-                            } else if (!modHasError) {
+                            }
+                            if (provenByJobs && lastJob) {
+                              const failed = status.tone === 'destructive' || status.tone === 'warning'
+                              historyEvents.push({
+                                id: `${platform}-${mod.key}-job`,
+                                kind: failed ? 'error' : 'verified',
+                                title: status.label,
+                                detail: failed
+                                  ? (lastJob.message ?? 'Pekerjaan terakhir belum selesai.')
+                                  : `${mod.label} terakhir di HP ini selesai.`,
+                                timestampLabel: formatWibTimestamp(lastJob.at),
+                              })
+                            } else if (status.tone === 'muted' && historyEvents.length === 0) {
+                              historyEvents.push({
+                                id: `${platform}-${mod.key}-untried`,
+                                kind: 'untried',
+                                title: `${status.label} di HP ini`,
+                                detail: provenByJobs
+                                  ? `Hasilnya muncul setelah ${mod.label} pertama dijalankan.`
+                                  : 'Tekan Cek Ulang supaya akun yang aktif di HP ini diperiksa.',
+                                timestampLabel: '',
+                              })
+                            } else if (!provenByJobs && !modHasError && matchedRolePatterns.length === 0) {
                               historyEvents.push({
                                 id: `${platform}-${mod.key}-default`,
                                 kind: 'verified',
@@ -1270,8 +1363,13 @@ export function DeviceDetailSheet({
                                         {mod.stepsHint}
                                       </span>
                                     </div>
-                                    <span className="shrink-0 text-xs leading-4 font-medium text-success">
-                                      Calibrated
+                                    <span
+                                      className={cn(
+                                        'shrink-0 text-xs leading-4 font-medium',
+                                        JOB_TONE_TEXT[status.tone],
+                                      )}
+                                    >
+                                      {status.label}
                                     </span>
                                   </SmoothAccordionTrigger>
                                 )}
@@ -1300,7 +1398,9 @@ export function DeviceDetailSheet({
                                                     ? 'bg-destructive'
                                                     : item.kind === 'verified'
                                                       ? 'bg-success'
-                                                      : 'bg-info',
+                                                      : item.kind === 'untried'
+                                                        ? 'bg-muted-foreground/50'
+                                                        : 'bg-info',
                                               )}
                                             />
                                             {!isLast && (
@@ -1343,6 +1443,9 @@ export function DeviceDetailSheet({
                               </SmoothAccordionItem>
                             )
                           })}
+                          {MOBILE_FLOW_TARGETS.filter(
+                            (flow) => flow.platform === platform && flow.kind !== 'upload_post',
+                          ).map((flow) => renderFlowPanel(platform, flow.kind))}
                         </SmoothAccordion>
                       </SmoothAccordionContent>
                     </SmoothAccordionItem>
@@ -1353,8 +1456,8 @@ export function DeviceDetailSheet({
 
             {/* Section: Spesifikasi HP (NO Baterai row!) */}
             <section className="flex flex-col gap-3">
-              <h4 className="text-sm leading-5 font-medium text-foreground">Spesifikasi HP</h4>
-              <div className="divide-y overflow-hidden rounded-xl border bg-card text-sm leading-5">
+              <h4 className="px-4 text-sm leading-5 font-medium text-muted-foreground">Spesifikasi HP</h4>
+              <div className="divide-y overflow-hidden rounded-[1.625rem] border bg-card dark:bg-muted/70 text-sm leading-5">
                 <div className="flex items-center justify-between gap-4 px-4 py-3">
                   <span className="text-muted-foreground">Model</span>
                   <span className="font-medium text-foreground">{device.name}</span>
@@ -1386,11 +1489,11 @@ export function DeviceDetailSheet({
 
             {/* Bottom Putuskan */}
             {onHideDevice && (
-              <div className="mt-auto border-t border-border/60 pt-4">
+              <div className="mt-auto pt-4">
                 <Button
                   type="button"
                   variant="destructive"
-                  className="h-10 w-full rounded-xl"
+                  className="h-12 w-full rounded-full text-base sm:text-[15px]"
                   onClick={() => setDisconnectOpen(true)}
                 >
                   Putuskan
