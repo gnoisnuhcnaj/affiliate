@@ -11,6 +11,7 @@ import {
   queueFlowTest,
 } from '@/lib/mobile-flows'
 import { canManageDeviceConnections } from '@/lib/pages'
+import { listLastPhoneJobs } from '@/lib/phone-jobs'
 import { requireWorkspacePermission } from '@/lib/workspaces/access'
 import {
   WorkspaceAccessError,
@@ -78,7 +79,11 @@ export async function handleInternalInventoryMobileFlows(
 
     const deviceId = new URL(request.url).searchParams.get('deviceId')
     if (deviceId === null) {
-      return Response.json({ broken: await listBrokenFlows(sessionDb, workspaceId) }, { headers })
+      const [broken, lastJobs] = await Promise.all([
+        listBrokenFlows(sessionDb, workspaceId),
+        listLastPhoneJobs(sessionDb, workspaceId),
+      ])
+      return Response.json({ broken, lastJobs }, { headers })
     }
     return Response.json(
       { flows: await listDeviceFlows(sessionDb, workspaceId, idSchema.parse(deviceId)) },

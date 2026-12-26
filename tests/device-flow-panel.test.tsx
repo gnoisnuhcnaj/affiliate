@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { SmoothAccordion } from '@/components/accounts-shared-ui'
 import { DeviceFlowPanel } from '@/components/device-flow-panel'
+import type { LastPhoneJob } from '@/lib/phone-job-status'
 import type { DeviceFlowView, FlowRunView, FlowVersionView } from '@/lib/mobile-flow-types'
 
 const AT = '2099-12-10T03:00:00.000Z'
@@ -16,7 +17,7 @@ const version = (input: Partial<FlowVersionView> = {}): FlowVersionView => ({
   testedAt: null, activatedAt: null, activatedBy: null, lastSuccessAt: null, broken: null, ...input,
 })
 const run = (input: Partial<FlowRunView> = {}): FlowRunView => ({
-  id: 'r1', mode: 'learn', status: 'running', flowId: null, metrics: null, message: null, screenshotKey: null, post: null,
+  id: 'r1', mode: 'learn', status: 'running', flowId: null, metrics: null, message: null, screenshotKey: null, post: null, mediaReady: false,
   createdAt: AT, updatedAt: AT, finishedAt: null,
   steps: [
     { id: 'buka', title: 'Buka postingan', status: 'ok' },
@@ -51,17 +52,16 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-async function show(next: Partial<DeviceFlowView>, props: { live?: boolean } = {}) {
+async function show(next: Partial<DeviceFlowView>, props: { live?: boolean; lastJob?: LastPhoneJob } = {}) {
   flow = { ...flow, ...next }
   render(
-    <SmoothAccordion type="single" defaultValue="read_metrics">
+    <SmoothAccordion type="single" defaultValue={flow.kind}>
       <DeviceFlowPanel
         deviceId="hp-a" displayName="HP Rina" platform="shopee" platformLabel="Shopee"
-        live={props.live ?? true} onChanged={() => undefined}
+        kind={flow.kind} lastJob={props.lastJob} live={props.live ?? true} onChanged={() => undefined}
       />
     </SmoothAccordion>,
   )
-  await screen.findByText(/^Tayangan, suka/)
   await vi.waitFor(() => expect(screen.queryByText('Memuat…')).toBeNull())
 }
 
@@ -70,7 +70,7 @@ describe('DeviceFlowPanel', () => {
     await show({})
     expect(screen.getByText('Belum dikalibrasi')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Kalibrasi dengan Claude' }))
-    expect(copied).toHaveBeenCalledWith(expect.stringMatching(/Shopee di HP "HP Rina" \(device hp-a\).*livou_start_phone_flow/))
+    expect(copied).toHaveBeenCalledWith(expect.stringMatching(/Shopee di HP "HP Rina" \(device hp-a, kind read_metrics\).*livou_start_phone_flow/))
     expect(await screen.findByText('Menunggu Claude')).toBeTruthy()
   })
 
@@ -100,7 +100,7 @@ describe('DeviceFlowPanel', () => {
     const broken = screen.getAllByRole('listitem')[1]
     expect(within(broken).getByLabelText('Gagal')).toBeTruthy()
     expect(within(broken).getByText('"tayangan" tidak ditemukan di layar')).toBeTruthy()
-    expect(screen.getByAltText('Layar HP saat alur berhenti').getAttribute('src')).toBe(
+    expect(screen.getByAltText('Layar HP saat berhenti').getAttribute('src')).toBe(
       '/api/mobile-upload/screenshots/private/mobile-screenshots/abc.png',
     )
     expect(screen.getByRole('button', { name: 'Kalibrasi ulang' })).toBeTruthy()
@@ -137,5 +137,54 @@ describe('DeviceFlowPanel', () => {
     expect((screen.getByRole('button', { name: 'Kalibrasi ulang' }) as HTMLButtonElement).disabled).toBe(true)
     expect((screen.getByRole('button', { name: 'Uji lagi' }) as HTMLButtonElement).disabled).toBe(true)
     expect(screen.getByText(/HP sedang offline/)).toBeTruthy()
+  })
+
+  describe('for uploads', () => {
+    const job = (input: Partial<LastPhoneJob>): LastPhoneJob => ({
+      deviceId: 'hp-a', platform: 'shopee', jobKind: 'content_upload', outcome: 'published',
+      failureCode: null, message: null, at: AT, ...input,
+    })
+    const upload = { kind: 'upload_post' as const }
+
+    it('only claims what the last real upload proved', async () => {
+      await show(upload)
+      expect(screen.getByText('Belum dicoba')).toBeTruthy()
+      cleanup()
+      await show(upload, { lastJob: job({}) })
+      expect(screen.getByText('Terakhir berhasil')).toBeTruthy()
+      cleanup()
+      await show(upload, {
+        lastJob: job({ outcome: 'failed', failureCode: 'create_entry_not_found', message: 'Tombol buat tidak ditemukan.' }),
+      })
+      expect(screen.getByText('Terakhir gagal')).toBeTruthy()
+      expect(screen.getByText(/Tombol buat tidak ditemukan\. Claude bisa mengajarkan/)).toBeTruthy()
+    })
+
+    it('says the example video is on its way, and that Posting stays locked', async () => {
+      await show({ ...upload, run: run() })
+      expect(screen.getByText('Menyiapkan video')).toBeTruthy()
+      cleanup()
+      await show({ ...upload, run: run({ mediaReady: true }) })
+      expect(screen.getByText(/Tombol Posting terkunci/)).toBeTruthy()
+    })
+
+    it('shows the last screen and asks before a flow may publish', async () => {
+      await show({
+        ...upload,
+        versions: [version({ testedAt: AT })],
+        run: run({
+          mode: 'test', status: 'passed', steps: [], screenshotKey: 'private/mobile-screenshots/ok.png',
+          post: { contentCode: '001-R', link: null },
+        }),
+      })
+      expect(screen.getByAltText('Layar terakhir sebelum Posting')).toBeTruthy()
+      expect(screen.getByText(/· 001-R/)).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: 'Pakai versi ini' }))
+      expect(posts).toEqual([])
+      const dialog = await screen.findByRole('alertdialog')
+      expect(within(dialog).getByText(/tayang ke publik/)).toBeTruthy()
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Pakai versi ini' }))
+      await vi.waitFor(() => expect(posts).toEqual([{ action: 'activate', flowId: 'f1' }]))
+    })
   })
 })

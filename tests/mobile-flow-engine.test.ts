@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createMobileFlowRunner } from '@/connector/core/mobile-flow-engine'
+import { createMobileFlowRunner, createUploadFlowPreparer } from '@/connector/core/mobile-flow-engine'
 import {
   canFlowReachPost,
-  mobileFlowStepsSchema,
+  mobileFlowStepsSchemas,
+  type MobileFlowKind,
   type MobileFlowPost,
   type MobileFlowStep,
 } from '@/connector/protocol/mobile-flow'
@@ -48,8 +49,8 @@ function start(steps: MobileFlowStep[], options?: { screens?: Record<string, Fak
   return { phone, outcome, seen }
 }
 
-const problems = (steps: unknown) => {
-  const parsed = mobileFlowStepsSchema.safeParse(steps)
+const problems = (steps: unknown, kind: MobileFlowKind = 'read_metrics') => {
+  const parsed = mobileFlowStepsSchemas[kind].safeParse(steps)
   return parsed.success ? [] : parsed.error.issues.map((issue) => issue.message)
 }
 
@@ -189,5 +190,126 @@ describe('flow runner', () => {
       run({ platform: 'shopee', deviceName: 'HP 1', deviceSerial: 'HP1', steps: [OPEN, READ_VIEWS], post: POST }, { onStep }),
     ).resolves.toMatchObject({ ok: true })
     expect(onStep).toHaveBeenCalled()
+  })
+})
+
+const COMPOSER = 'com.shopee.id.dfpluginshopee16:id'
+const UPLOAD: MobileFlowStep[] = [
+  { id: 'buat', title: 'Buat video', action: { do: 'tap', target: ['exact:Buat Video'] } },
+  { id: 'video', title: 'Pilih video', action: { do: 'pick_media' } },
+  { id: 'produk', title: 'Buka produk', each: 'product', action: { do: 'tap', target: ['Tambah Produk'] } },
+  { id: 'cari', title: 'Cari produk', each: 'product', action: { do: 'type_product', target: ['edittext'] } },
+  { id: 'pilih', title: 'Pilih produk', each: 'product', action: { do: 'tap_product', target: ['exact:Tambah'] } },
+  { id: 'caption', title: 'Isi caption', action: { do: 'type_caption', target: [`${COMPOSER}/et_caption`] } },
+  { id: 'posting', title: 'Siap posting', action: { do: 'publish', target: [`${COMPOSER}/btn_post`] } },
+]
+
+describe('upload flow rules', () => {
+  const without = (id: string) => UPLOAD.filter((step) => step.id !== id)
+
+  it('accepts a complete upload flow and explains what is missing', () => {
+    expect(problems(UPLOAD, 'upload_post')).toEqual([])
+    expect(problems(without('caption'), 'upload_post')[0]).toMatch(/mengisi caption/)
+    expect(problems(without('video'), 'upload_post')[0]).toMatch(/memilih video/)
+    expect(problems([...without('posting'), UPLOAD[6], { ...UPLOAD[0], id: 'lagi' }], 'upload_post')[0]).toMatch(
+      /langkah terakhir/,
+    )
+    expect(problems(without('pilih'), 'upload_post')[0]).toMatch(/memilih produknya/)
+    expect(problems([UPLOAD[0], UPLOAD[1], UPLOAD[2], UPLOAD[5], UPLOAD[4], UPLOAD[6]], 'upload_post')).toContain(
+      'Langkah yang diulang per produk harus berurutan',
+    )
+  })
+
+  it('keeps the publish button out of ordinary taps, and keeps kinds apart', () => {
+    const tap = (target: string) => [
+      { id: 'tekan', title: 'Tekan', action: { do: 'tap', target: [target] } },
+      ...UPLOAD,
+    ]
+    expect(problems(tap('exact:Posting'), 'upload_post')[0]).toMatch(/tidak boleh menekan tombol "posting"/)
+    expect(problems(tap(`${COMPOSER}/btn_post`), 'upload_post')[0]).toMatch(/"post"/)
+    expect(problems(tap('exact:Simpan'), 'upload_post')).toEqual([])
+    expect(problems([...UPLOAD.slice(0, 6), { ...READ_VIEWS }, UPLOAD[6]], 'upload_post')[0]).toMatch(
+      /tidak dipakai di alur upload/,
+    )
+  })
+})
+
+describe('upload flow', () => {
+  const composer = (caption = ''): FakeScreen => [
+    { text: 'Tambah Produk', at: [540, 600] },
+    { text: caption, id: `${COMPOSER}/et_caption`, type: 'EditText', at: [540, 300] },
+    { text: 'Posting', id: `${COMPOSER}/btn_post`, at: [540, 2200] },
+  ]
+  const picker: FakeScreen = [
+    { text: 'Lip Tint Velvet', type: 'EditText', at: [540, 200] },
+    { text: 'Masker Wajah', at: [300, 700] },
+    { text: 'Tambah', id: 'lain', at: [900, 720] },
+    { text: 'Livou Lip Tint Velvet 01', at: [300, 1000] },
+    { text: 'Tambah', id: 'cocok', at: [900, 1020] },
+  ]
+
+  function prepare(input: { steps?: MobileFlowStep[]; productNames?: string[]; typed?: string } = {}) {
+    const caption = 'Lip tint tahan seharian ✨ #ootd'
+    const phone = createFakePhone({
+      start: 'video',
+      screens: {
+        video: [{ text: 'Buat Video' }],
+        gallery: [{ label: 'Kamera' }, { id: 'com.shopee.id:id/iv_picture' }],
+        composer: composer(),
+        picker,
+        // The app shows the text without the emoji it cannot draw.
+        filled: composer(input.typed ?? 'Lip tint tahan seharian #ootd'),
+      },
+      routes: {
+        'tap:Buat Video': 'gallery',
+        'tap:com.shopee.id:id/iv_picture': 'composer',
+        'tap:Tambah Produk': 'picker',
+        'tap:cocok': 'composer',
+        [`type:${caption}`]: 'filled',
+      },
+    })
+    const seen: string[] = []
+    const run = createUploadFlowPreparer(phone.invoke, { stepDelayMs: 0, findTimeoutMs: 0 })
+    const result = run(
+      {
+        platform: 'shopee', deviceName: 'HP 1', deviceSerial: 'HP1', caption,
+        productNames: input.productNames ?? ['Lip Tint Velvet'],
+      } as Parameters<typeof run>[0],
+      '001_video.mp4',
+      { steps: input.steps ?? UPLOAD, onStep: async (id, status) => void seen.push(`${id}:${status}`) },
+    )
+    return { phone, result, seen }
+  }
+
+  it('fills the composer and stops in front of the publish button', async () => {
+    const { phone, result } = prepare()
+    const { outcome, publishButton } = await result
+    expect(outcome).toMatchObject({ ok: true })
+    expect(publishButton).toMatchObject({ text: 'Posting' })
+    expect(phone.current).toBe('filled')
+    expect(phone.tapped).toEqual(['Buat Video', 'com.shopee.id:id/iv_picture', 'Tambah Produk', 'Lip Tint Velvet', 'cocok', `${COMPOSER}/et_caption`])
+  })
+
+  it('repeats the product steps for every product', async () => {
+    const { result, seen } = prepare({ productNames: ['Lip Tint Velvet', 'Lip Tint Velvet'] })
+    const { outcome } = await result
+    expect(outcome.ok).toBe(true)
+    expect(seen.filter((entry) => entry === 'pilih:ok')).toHaveLength(2)
+    expect(outcome.steps.map((step) => step.id)).toEqual(UPLOAD.map((step) => step.id))
+  })
+
+  it('never settles for a different product or a missing caption', async () => {
+    const other = await prepare({ productNames: ['Serum Vitamin C'] }).result
+    expect(other.outcome).toMatchObject({ ok: false, failedStepId: 'pilih', stepFault: true })
+    const wrongCaption = await prepare({ typed: 'Caption lama' }).result
+    expect(wrongCaption.outcome).toMatchObject({ ok: false, failedStepId: 'posting', stepFault: true })
+    expect(wrongCaption.publishButton).toBeNull()
+  })
+
+  it('refuses a harmless-looking step that lands on the publish button', async () => {
+    const sneaky: MobileFlowStep = { id: 'lanjut', title: 'Lanjut', action: { do: 'tap', target: ['re:btn.post'] } }
+    const { result, phone } = prepare({ steps: [...UPLOAD.slice(0, 6), sneaky, UPLOAD[6]] })
+    expect((await result).outcome).toMatchObject({ ok: false, failedStepId: 'lanjut' })
+    expect(phone.tapped).not.toContain(`${COMPOSER}/btn_post`)
   })
 })

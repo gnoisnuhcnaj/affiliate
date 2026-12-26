@@ -28,8 +28,10 @@ export interface FlowRunView {
   metrics: FlowMetrics | null
   message: string | null
   screenshotKey: string | null
-  /** The post the run opened, so people can compare the numbers with the app themselves. */
-  post: { contentCode: string | null; link: string } | null
+  /** The Content the run worked on; the link exists only for a post that is already live. */
+  post: { contentCode: string | null; link: string | null } | null
+  /** An upload lesson waits until its example video is on the phone. */
+  mediaReady: boolean
   createdAt: string
   updatedAt: string
   finishedAt: string | null

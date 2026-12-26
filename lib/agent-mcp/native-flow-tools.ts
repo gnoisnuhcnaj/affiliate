@@ -10,8 +10,10 @@ import {
   FLOW_STEP_STATUSES,
   MAX_FLOW_STEPS,
   MOBILE_FLOW_TARGETS,
+  mobileFlowActionSchema,
   mobileFlowKindSchema,
   mobileFlowStepSchema,
+  type MobileFlowKind,
 } from '@/connector/protocol/mobile-flow'
 import {
   describePhoneConflict,
@@ -30,7 +32,7 @@ const runIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,100}$/)
 const targetShape = {
   device: deviceSchema,
   platform: CALIBRATION_PLATFORM_SCHEMA,
-  kind: mobileFlowKindSchema.default('read_metrics'),
+  kind: mobileFlowKindSchema,
 }
 const getSchema = z.strictObject({ device: deviceSchema })
 const startSchema = z.strictObject(targetShape)
@@ -67,14 +69,24 @@ const STEP_PROPERTY = {
     id: { type: 'string', description: 'Short lowercase slug, stable across versions, e.g. "baca-tayangan".' },
     title: { type: 'string', description: 'Plain Indonesian shown to the user, e.g. "Baca jumlah tayangan".' },
     optional: { type: 'boolean', description: 'True when the flow may continue without this step.' },
+    each: {
+      type: 'string',
+      enum: ['product'],
+      description: 'Mark neighbouring upload steps with this to repeat them together, once per product.',
+    },
     action: {
       type: 'object',
       description:
-        'One allowed action. open_app | open_post (opens the post link) | open_profile | tap {target} | tap_post (taps the tile whose text contains the caption) | wait_for {target, timeoutMs?} | wait {ms} | scroll {direction: "up"|"down", times?} where down reveals content further below | back | close_popup {target?} | read {metric, target, number?}. For read, number says where the figure sits relative to the matched element: self (default), above, below, left, right.',
+        [
+          'One allowed action.',
+          'Every kind: tap {target} | wait_for {target, timeoutMs?} | wait {ms} | scroll {direction: "up"|"down", times?} where down reveals content further below | back | close_popup {target?}.',
+          'read_metrics: open_app | open_post (opens the post link) | open_profile | tap_post (taps the tile whose text contains the caption) | read {metric, target, number?} where number says where the figure sits relative to the matched element: self (default), above, below, left, right.',
+          'upload_post: pick_media {target?} (the video that was just copied) | type_caption {target} | type_product {target} (types the product name in a search field and submits) | tap_product {target?} (target is the add button; the one closest to the matching product title is pressed) | publish {target}, always last, only says where the publish button is and never presses it.',
+        ].join(' '),
       properties: {
         do: {
           type: 'string',
-          enum: ['open_app', 'open_post', 'open_profile', 'tap', 'tap_post', 'wait_for', 'wait', 'scroll', 'back', 'close_popup', 'read'],
+          enum: mobileFlowActionSchema.options.map((option) => option.shape.do.value),
         },
         target: LOCATOR_PROPERTY,
         timeoutMs: { type: 'integer', minimum: 1000, maximum: 20_000 },
@@ -99,7 +111,8 @@ const PLATFORM_PROPERTY = {
 const KIND_PROPERTY = {
   type: 'string',
   enum: [...new Set(MOBILE_FLOW_TARGETS.map((target) => target.kind))],
-  description: 'What the flow does. read_metrics reads views and engagement of a published post.',
+  description:
+    'What the flow does. upload_post fills in a video post up to the publish button. read_metrics reads views and engagement of a published post.',
 }
 
 export const NATIVE_FLOW_TOOL_DEFINITIONS: readonly Tool[] = [
@@ -117,11 +130,11 @@ export const NATIVE_FLOW_TOOL_DEFINITIONS: readonly Tool[] = [
   {
     name: 'livou_start_phone_flow',
     description:
-      'Start calibrating (or recalibrating) a flow on one phone. Returns a runId, the steps to start from, the step that broke if any, and a sample post. The user follows this session live on the website.',
+      'Start calibrating (or recalibrating) a flow on one phone. Returns a runId, the steps to start from, the step that broke if any, and a sample to work with. The user follows this session live on the website.',
     inputSchema: {
       type: 'object',
       properties: { device: DEVICE_PROPERTY, platform: PLATFORM_PROPERTY, kind: KIND_PROPERTY },
-      required: ['device', 'platform'],
+      required: ['device', 'platform', 'kind'],
       additionalProperties: false,
     },
   },
@@ -160,15 +173,30 @@ export const NATIVE_FLOW_TOOL_DEFINITIONS: readonly Tool[] = [
   },
 ]
 
-const CALIBRATION_RULES = [
+const COMMON_RULES = [
   'Report every step with livou_report_phone_flow_step so the user can follow along; write titles and messages in plain Indonesian.',
   'Try each step on the phone with the mobile_* tools and read the screen with mobile_list_elements_on_screen before writing its target.',
   'When brokenStep is set, walk the earlier steps again, repair that step, and keep the steps that still work unchanged.',
-  'Only navigate and read. Never like, follow, comment, edit, buy, or change settings; such taps are rejected.',
   'Prefer resource IDs or exact labels over loose words, and give two or three alternatives when the label could differ.',
-  'Compare every number you read with what the screen shows before saving.',
   'After livou_save_phone_flow, wait for the test through livou_get_phone_flows. If it fails, start again from the failed step.',
 ]
+
+const CALIBRATION_RULES: Record<MobileFlowKind, readonly string[]> = {
+  read_metrics: [
+    ...COMMON_RULES,
+    'Only navigate and read. Never like, follow, comment, edit, buy, or change settings; such taps are refused.',
+    'Compare every number you read with what the screen shows before saving.',
+  ],
+  upload_post: [
+    'First wait until livou_get_phone_flows shows run.mediaReady = true for this run: the connector is copying the example video to the gallery.',
+    'The connector always opens the app freshly on the right account before step one. Begin every attempt the same way: mobile_terminate_app, then mobile_launch_app.',
+    ...COMMON_RULES,
+    'Use the caption and product names of sampleUpload while practising. The saved steps never contain them; real uploads fill in their own.',
+    'Stop in front of the publish button. Describe it in the last step with publish and never press it; such taps are refused.',
+    'The caption must still be visible on the last screen, so close the keyboard and any sheet before the publish step.',
+    'When you are done, leave the app without saving a draft.',
+  ],
+}
 
 function toolResult(payload: Record<string, unknown>, isError = false): CallToolResult {
   return {
@@ -239,7 +267,7 @@ export function createNativeFlowMcpTools<Principal extends FlowToolPrincipal>(op
       return {
         ...started,
         phone: { name: device.name, mobileToolDevice: device.serial },
-        rules: CALIBRATION_RULES,
+        rules: CALIBRATION_RULES[input.kind],
       }
     }
     if (name === 'livou_report_phone_flow_step') {

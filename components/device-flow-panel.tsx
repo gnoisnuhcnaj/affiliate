@@ -13,8 +13,19 @@ import {
   StepperSeparator,
   StepperTitle,
 } from '@/components/reui/stepper'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
+import type { MobileFlowKind } from '@/connector/protocol/mobile-flow'
 import { encodedMediaKey } from '@/lib/media-object-key'
 import { metricLabel, orderedMetricKeys } from '@/lib/metrics-format'
 import type { MobileMcpPlatform } from '@/lib/device-slot-types'
@@ -26,6 +37,7 @@ import {
   type FlowRunView,
   type FlowVersionView,
 } from '@/lib/mobile-flow-types'
+import { describePhoneJob, type LastPhoneJob } from '@/lib/phone-job-status'
 import { cn } from '@/lib/utils'
 import { formatWibStamp } from '@/lib/wib-time'
 import {
@@ -59,17 +71,74 @@ interface FlowSummary {
   hint: string
 }
 
-export function summarizeFlow(flow: DeviceFlowView, awaitingAgent: boolean): FlowSummary {
+interface FlowText {
+  title: string
+  subtitle: string
+  learning: string
+  testing: string
+  ready: string
+  live: string
+  liveFailed: string
+  broken: string
+  unused: string
+}
+
+const FLOW_TEXT: Record<MobileFlowKind, FlowText> = {
+  upload_post: {
+    title: 'Upload Konten',
+    subtitle: 'Pilih video, pasang produk, isi caption, posting',
+    learning: 'Claude sedang mencoba langkah-langkah ini di HP. Tombol Posting terkunci selama belajar.',
+    testing: 'HP sedang menjalankan langkahnya sendiri, tanpa Claude dan tanpa menerbitkan apa pun.',
+    ready: 'lolos uji tanpa menerbitkan apa pun. Cek layar terakhirnya, lalu pakai versi ini.',
+    live: 'Jadwal posting di HP ini memakai langkah ini. Kalau tidak cocok, langkah bawaan yang mencoba.',
+    liveFailed: 'Upload terakhir berhenti di langkah bertanda merah, lalu dilanjutkan dengan langkah bawaan.',
+    broken: 'Tampilan aplikasi berubah di langkah bertanda merah. Sementara ini upload memakai langkah bawaan.',
+    unused: 'Belum ada versi yang dipakai, jadi upload memakai langkah bawaan.',
+  },
+  read_metrics: {
+    title: 'Baca Performa',
+    subtitle: 'Tayangan, suka, dan komentar postingan',
+    learning: 'Claude sedang mencoba langkah-langkah ini di HP.',
+    testing: 'HP sedang menjalankan langkahnya sendiri, tanpa Claude.',
+    ready: 'lolos uji. Cek angkanya, lalu pakai versi ini.',
+    live: 'Performa dibaca otomatis tiap 6 jam selama 7 hari pertama, lalu sekali sehari sampai 30 hari.',
+    liveFailed: 'Pembacaan terakhir berhenti di langkah bertanda merah. Dicoba lagi otomatis.',
+    broken: 'Tampilan aplikasi berubah, jadi pembacaan otomatis berhenti di langkah bertanda merah.',
+    unused: 'Belum ada versi yang dipakai, jadi performa tidak dibaca otomatis.',
+  },
+}
+
+/** A phone without its own flow: uploads still work with the built-in steps, reading does not. */
+function describeUncalibrated(kind: MobileFlowKind, lastJob: LastPhoneJob | undefined): FlowSummary {
+  if (kind === 'read_metrics') {
+    return {
+      label: 'Belum dikalibrasi',
+      tone: 'muted',
+      hint: 'Claude mencari caranya sekali di HP ini. Setelah itu web menjalankannya sendiri.',
+    }
+  }
+  const status = describePhoneJob(lastJob)
+  return {
+    ...status,
+    hint:
+      status.tone === 'destructive'
+        ? `${lastJob?.message ?? 'Upload terakhir gagal.'} Claude bisa mengajarkan langkah yang cocok untuk HP ini.`
+        : 'Upload memakai langkah bawaan. Kalau tidak cocok di HP ini, Claude bisa mengajarkan langkahnya.',
+  }
+}
+
+export function summarizeFlow(flow: DeviceFlowView, awaitingAgent: boolean, lastJob?: LastPhoneJob): FlowSummary {
   const { run } = flow
+  const text = FLOW_TEXT[flow.kind]
   const active = activeFlowVersion(flow)
   const newest = flow.versions[0] ?? null
 
   if (run?.status === 'running' && run.mode === 'learn') {
-    return { label: 'Claude sedang belajar', tone: 'info', hint: 'Claude sedang mencoba langkah-langkah ini di HP.' }
+    return flow.kind === 'upload_post' && !run.mediaReady
+      ? { label: 'Menyiapkan video', tone: 'info', hint: 'Video contoh sedang disalin ke HP. Claude mulai setelah itu.' }
+      : { label: 'Claude sedang belajar', tone: 'info', hint: text.learning }
   }
-  if (run?.status === 'running') {
-    return { label: 'Sedang diuji', tone: 'info', hint: 'HP sedang menjalankan langkahnya sendiri, tanpa Claude.' }
-  }
+  if (run?.status === 'running') return { label: 'Sedang diuji', tone: 'info', hint: text.testing }
   if (run?.status === 'queued') {
     return { label: 'Menunggu uji', tone: 'info', hint: 'PC kantor akan mulai menguji dalam beberapa detik.' }
   }
@@ -80,15 +149,9 @@ export function summarizeFlow(flow: DeviceFlowView, awaitingAgent: boolean): Flo
       hint: 'Perintah sudah disalin. Tempel di Claude Code, lalu langkahnya muncul di sini.',
     }
   }
-  if (active?.broken) {
-    return {
-      label: 'Perlu kalibrasi',
-      tone: 'destructive',
-      hint: 'Tampilan aplikasi berubah, jadi pembacaan otomatis berhenti di langkah bertanda merah.',
-    }
-  }
+  if (active?.broken) return { label: 'Perlu kalibrasi', tone: 'destructive', hint: text.broken }
   if (newest?.testedAt && !newest.broken && newest.status === 'draft') {
-    return { label: 'Siap dipakai', tone: 'success', hint: `Versi ${newest.version} lolos uji. Cek angkanya, lalu pakai versi ini.` }
+    return { label: 'Siap dipakai', tone: 'success', hint: `Versi ${newest.version} ${text.ready}` }
   }
   if (active) {
     // Whatever happened to a newer attempt, the live version keeps working.
@@ -97,10 +160,10 @@ export function summarizeFlow(flow: DeviceFlowView, awaitingAgent: boolean): Flo
       tone: 'success',
       hint:
         run?.status === 'failed' && run.mode === 'live'
-          ? 'Pembacaan terakhir berhenti di langkah bertanda merah. Dicoba lagi otomatis.'
+          ? text.liveFailed
           : run?.status === 'failed' || run?.status === 'stalled'
             ? `Percobaan terakhir belum selesai. Versi ${active.version} tetap dipakai.`
-            : 'Performa dibaca otomatis tiap 6 jam selama 7 hari pertama, lalu sekali sehari sampai 30 hari.',
+            : text.live,
     }
   }
   if (run?.status === 'stalled') {
@@ -113,13 +176,7 @@ export function summarizeFlow(flow: DeviceFlowView, awaitingAgent: boolean): Flo
       ? { label: 'Belum berhasil', tone: 'warning', hint: run.message ?? 'Kalibrasi berhenti sebelum selesai.' }
       : { label: 'Uji gagal', tone: 'destructive', hint: run.message ?? 'Uji berhenti di langkah bertanda merah.' }
   }
-  return newest
-    ? { label: 'Nonaktif', tone: 'muted', hint: 'Belum ada versi yang dipakai, jadi performa tidak dibaca otomatis.' }
-    : {
-        label: 'Belum dikalibrasi',
-        tone: 'muted',
-        hint: 'Claude mencari caranya sekali di HP ini. Setelah itu web menjalankannya sendiri.',
-      }
+  return newest ? { label: 'Nonaktif', tone: 'muted', hint: text.unused } : describeUncalibrated(flow.kind, lastJob)
 }
 
 function stepDescription(step: FlowRunStep): string | null {
@@ -192,6 +249,7 @@ function FlowSteps({ steps, open }: { steps: readonly FlowRunStep[]; open: boole
 function FlowRunResult({ run }: { run: FlowRunView }) {
   const metrics = run.metrics ?? {}
   const keys = orderedMetricKeys(metrics)
+  const screenshotLabel = run.status === 'passed' ? 'Layar terakhir sebelum Posting' : 'Layar HP saat berhenti'
   const screenshotUrl = run.screenshotKey ? `/api/mobile-upload/screenshots/${encodedMediaKey(run.screenshotKey)}` : null
   return (
     <>
@@ -199,7 +257,7 @@ function FlowRunResult({ run }: { run: FlowRunView }) {
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-xs text-muted-foreground">
             Terbaca{' '}
-            {run.post ? (
+            {run.post?.link ? (
               <>
                 dari{' '}
                 <a
@@ -229,12 +287,15 @@ function FlowRunResult({ run }: { run: FlowRunView }) {
           rel="noopener noreferrer"
           className="flex w-fit flex-col gap-1.5 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <span className="text-xs text-muted-foreground">Layar HP saat berhenti</span>
+          <span className="text-xs text-muted-foreground">
+            {screenshotLabel}
+            {!run.post?.link && run.post?.contentCode ? ` · ${run.post.contentCode}` : ''}
+          </span>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={screenshotUrl}
-            alt="Layar HP saat alur berhenti"
-            className="max-h-64 rounded-lg border border-border object-contain"
+            alt={screenshotLabel}
+            className="max-h-64 self-start rounded-lg border border-border object-contain"
           />
         </a>
       )}
@@ -254,6 +315,8 @@ export function DeviceFlowPanel({
   displayName,
   platform,
   platformLabel,
+  kind,
+  lastJob,
   live,
   onChanged,
 }: {
@@ -261,12 +324,17 @@ export function DeviceFlowPanel({
   displayName: string
   platform: MobileMcpPlatform
   platformLabel: string
+  kind: MobileFlowKind
+  /** The last real job of this kind, shown while the phone has no flow of its own. */
+  lastJob?: LastPhoneJob
   live: boolean
   onChanged: () => Promise<void> | void
 }) {
   const [flow, setFlow] = useState<DeviceFlowView | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
+  /** Version waiting for a person's "yes", because its next run goes public. */
+  const [confirming, setConfirming] = useState<FlowVersionView | null>(null)
   /** Run on screen when the command was copied; a different one means the agent has started. */
   const [awaiting, setAwaiting] = useState<{ previousRunId: string | null } | null>(null)
 
@@ -277,14 +345,14 @@ export function DeviceFlowPanel({
       })
       const payload = (await response.json().catch(() => null)) as { flows?: DeviceFlowView[] } | null
       if (!response.ok || !Array.isArray(payload?.flows)) throw new Error()
-      const next = payload.flows.find((item) => item.platform === platform) ?? null
+      const next = payload.flows.find((item) => item.platform === platform && item.kind === kind) ?? null
       setFlow(next)
       setLoadFailed(false)
       setAwaiting((current) => (current && next?.run && next.run.id !== current.previousRunId ? null : current))
     } catch {
       setLoadFailed(true)
     }
-  }, [deviceId, platform])
+  }, [deviceId, platform, kind])
 
   const pollMs = awaiting || isFlowRunOpen(flow?.run) ? OPEN_POLL_MS : IDLE_POLL_MS
   useEffect(() => {
@@ -304,9 +372,9 @@ export function DeviceFlowPanel({
 
   if (!flow) {
     return (
-      <SmoothAccordionItem value="read_metrics" className="rounded-lg border-border bg-muted/15 px-3">
+      <SmoothAccordionItem value={kind} className="rounded-lg border-border bg-muted/15 px-3">
         <SmoothAccordionTrigger>
-          <FlowHeading />
+          <FlowHeading kind={kind} />
           <span className="shrink-0 text-xs leading-4 text-muted-foreground">
             {loadFailed ? 'Belum bisa dimuat' : 'Memuat…'}
           </span>
@@ -322,7 +390,7 @@ export function DeviceFlowPanel({
   const open = isFlowRunOpen(run)
   const active = activeFlowVersion(flow)
   const newest = versions[0] ?? null
-  const summary = summarizeFlow(flow, awaiting !== null)
+  const summary = summarizeFlow(flow, awaiting !== null, lastJob)
   const readyToUse = newest?.status === 'draft' && newest.testedAt && !newest.broken ? newest : null
   const steps: readonly FlowRunStep[] =
     run?.steps ??
@@ -332,7 +400,7 @@ export function DeviceFlowPanel({
   const copyCommand = () => {
     const verb = versions.length > 0 ? 'Kalibrasi ulang' : 'Kalibrasi'
     copyWithToast(
-      `${verb} alur Baca Performa ${platformLabel} di HP "${displayName}" (device ${deviceId}) lewat MCP livou-mobile. Mulai dengan livou_start_phone_flow, laporkan tiap langkah dengan livou_report_phone_flow_step, lalu simpan dengan livou_save_phone_flow.`,
+      `${verb} alur ${FLOW_TEXT[kind].title} ${platformLabel} di HP "${displayName}" (device ${deviceId}, kind ${kind}) lewat MCP livou-mobile. Mulai dengan livou_start_phone_flow, laporkan tiap langkah dengan livou_report_phone_flow_step, lalu simpan dengan livou_save_phone_flow.`,
       'Perintah untuk Claude',
     )
     setAwaiting({ previousRunId: run?.id ?? null })
@@ -364,18 +432,21 @@ export function DeviceFlowPanel({
     act('test', version, `Versi ${version.version} akan diuji di ${displayName}.`)
   const applyVersion = (version: FlowVersionView) =>
     act('activate', version, `Versi ${version.version} sekarang dipakai.`)
+  // Uploads go public, so a person decides with the last screen in view.
+  const requestVersion = (version: FlowVersionView) =>
+    kind === 'upload_post' ? setConfirming(version) : void applyVersion(version)
   const retestTarget = readyToUse ?? newest
 
   return (
     <SmoothAccordionItem
-      value="read_metrics"
+      value={kind}
       className={cn(
         'rounded-lg px-3',
         summary.tone === 'destructive' ? 'border-destructive/40 bg-destructive/5' : 'border-border bg-muted/15',
       )}
     >
       <SmoothAccordionTrigger>
-        <FlowHeading />
+        <FlowHeading kind={kind} />
         <span className={cn('shrink-0 text-xs leading-4 font-medium', TONE_TEXT[summary.tone])}>{summary.label}</span>
       </SmoothAccordionTrigger>
 
@@ -390,7 +461,7 @@ export function DeviceFlowPanel({
         {!open && (
           <div className="flex flex-wrap items-center gap-2">
             {readyToUse && (
-              <Button size="sm" disabled={busy !== null} onClick={() => void applyVersion(readyToUse)}>
+              <Button size="sm" disabled={busy !== null} onClick={() => requestVersion(readyToUse)}>
                 Pakai versi ini
               </Button>
             )}
@@ -450,7 +521,7 @@ export function DeviceFlowPanel({
                         variant="outline"
                         disabled={busy !== null || open}
                         aria-label={`Pakai versi ${version.version}`}
-                        onClick={() => void applyVersion(version)}
+                        onClick={() => requestVersion(version)}
                       >
                         Pakai
                       </Button>
@@ -472,15 +543,37 @@ export function DeviceFlowPanel({
           </div>
         )}
       </SmoothAccordionContent>
+
+      <AlertDialog open={confirming !== null} onOpenChange={(open) => !open && setConfirming(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Pakai versi {confirming?.version} untuk upload?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Jadwal posting {platformLabel} berikutnya di {displayName} akan memakai langkah ini dan tayang ke
+              publik. Pastikan video, produk, dan caption di layar terakhir sudah benar.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Batal</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (confirming) void applyVersion(confirming)
+              }}
+            >
+              Pakai versi ini
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </SmoothAccordionItem>
   )
 }
 
-function FlowHeading() {
+function FlowHeading({ kind }: { kind: MobileFlowKind }) {
   return (
     <div className="flex min-w-0 flex-1 flex-col">
-      <span className="text-sm leading-5 font-medium text-foreground">Baca Performa</span>
-      <span className="text-xs leading-4 text-muted-foreground">Tayangan, suka, dan komentar postingan</span>
+      <span className="text-sm leading-5 font-medium text-foreground">{FLOW_TEXT[kind].title}</span>
+      <span className="text-xs leading-4 text-muted-foreground">{FLOW_TEXT[kind].subtitle}</span>
     </div>
   )
 }

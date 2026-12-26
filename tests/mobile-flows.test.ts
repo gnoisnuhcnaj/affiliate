@@ -122,8 +122,8 @@ async function connectorTick(screen: FakeScreen, serial = 'SERIALA') {
 }
 
 async function shopeeFlow(deviceId = 'hp-a') {
-  const [flow] = await listDeviceFlows(db, WS, deviceId, clock)
-  return flow
+  const flows = await listDeviceFlows(db, WS, deviceId, clock)
+  return flows.find((flow) => flow.kind === 'read_metrics')!
 }
 
 async function calibrate(steps = STEPS) {
@@ -231,7 +231,7 @@ describe('running a live flow', () => {
     const [post] = await db.select().from(unggahans).where(eq(unggahans.id, 'u-hp-a-0'))
     expect(post).toMatchObject({ latestMetrics: { views: 1234 }, lastSyncStatus: 'success', refreshStatus: 'idle' })
     // Nothing is due again until the reading gets old.
-    expect(await pollDueFlowRuns(db, { workspaceId: WS, bridgeId: BRIDGE, generation: 1 }, ['SERIALA'], clock)).toEqual([])
+    expect((await pollDueFlowRuns(db, { workspaceId: WS, bridgeId: BRIDGE, generation: 1 }, ['SERIALA'], clock)).runs).toEqual([])
     clock += 7 * HOUR
     const { phone } = await connectorTick([{ text: '1.500 tayangan' }])
     expect(phone.tools()).toContain('mobile_open_url')
@@ -322,7 +322,7 @@ describe('running a live flow', () => {
     })
     const scope = { workspaceId: WS, bridgeId: BRIDGE, generation: 1 }
     await startFlowCalibration(db, SCOPE, 'Claude', clock)
-    expect(await pollDueFlowRuns(db, scope, ['SERIALA'], clock)).toEqual([])
+    expect((await pollDueFlowRuns(db, scope, ['SERIALA'], clock)).runs).toEqual([])
     expect(await pollDueMobileMetricsSync(db, scope, ['SERIALA'], clock)).toEqual([])
     clock += LEARNING_IDLE_MS + 1
     expect(await pollDueMobileMetricsSync(db, scope, ['SERIALA'], clock)).toHaveLength(1)
@@ -331,7 +331,7 @@ describe('running a live flow', () => {
   it('drops the result of a claim that is no longer valid and closes tests that went silent', async () => {
     const saved = await calibrate()
     const scope = { workspaceId: WS, bridgeId: BRIDGE, generation: 1 }
-    const [claimed] = await pollDueFlowRuns(db, scope, ['SERIALA'], clock)
+    const [claimed] = (await pollDueFlowRuns(db, scope, ['SERIALA'], clock)).runs
     expect(claimed).toMatchObject({ mode: 'test', post: { linkUpload: LINK } })
     await expect(queueFlowTest(db, WS, saved.flowId, 'Rina', clock)).rejects.toThrow(/masih ada/i)
 

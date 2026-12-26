@@ -26,6 +26,7 @@ import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { PlatformCalibrationOverrides } from '@/connector/protocol/mobile-calibration'
+import type { MobileFlowKind } from '@/connector/protocol/mobile-flow'
 import { useCurrentUser } from '@/hooks/use-current-user'
 import {
   getBrokenDeviceSlotIssue,
@@ -39,6 +40,7 @@ import {
   type MobileMcpPlatform,
   type WorkspaceDeviceAccountSlotsResponse,
 } from '@/lib/device-slot-types'
+import { needsCalibration, type LastPhoneJob } from '@/lib/phone-job-status'
 import { cn } from '@/lib/utils'
 import {
   ComputerOsTile,
@@ -62,6 +64,8 @@ import {
 } from './device-detail-sheet'
 import { DEVICE_FLOWS_ENDPOINT } from './device-flow-panel'
 import { InternalInventorySetup } from './internal-inventory-setup'
+
+type BrokenFlow = { deviceId: string; platform: MobileMcpPlatform; kind: MobileFlowKind }
 
 type Device = {
   id: string
@@ -162,7 +166,8 @@ export function InternalInventoryConnections({
   const [dialogError, setDialogError] = useState('')
   const [revokeError, setRevokeError] = useState('')
 
-  const [brokenFlows, setBrokenFlows] = useState<{ deviceId: string; platform: MobileMcpPlatform }[]>([])
+  const [brokenFlows, setBrokenFlows] = useState<BrokenFlow[]>([])
+  const [lastJobs, setLastJobs] = useState<LastPhoneJob[]>([])
   const [selectedComputerId, setSelectedComputerId] = useState<string | null>(null)
   const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null)
   const [checkingTarget, setCheckingTarget] = useState<string | null>(null)
@@ -176,8 +181,11 @@ export function InternalInventoryConnections({
     setDeviceCheckMetaByDevice({})
   }
 
-  const brokenFlowPlatformsOf = (deviceId: string) =>
-    brokenFlows.filter((flow) => flow.deviceId === deviceId).map((flow) => flow.platform)
+  /** Platforms on this phone where a button is no longer where the steps expect it. */
+  const mismatchedPlatformsOf = (deviceId: string) =>
+    [...brokenFlows, ...lastJobs.filter(needsCalibration)]
+      .filter((item) => item.deviceId === deviceId)
+      .map((item) => item.platform)
 
   const load = useCallback(async () => {
     try {
@@ -289,9 +297,11 @@ export function InternalInventoryConnections({
 
       if (flowsResponse?.ok) {
         const flowJson = (await flowsResponse.json().catch(() => null)) as {
-          broken?: { deviceId: string; platform: MobileMcpPlatform }[]
+          broken?: BrokenFlow[]
+          lastJobs?: LastPhoneJob[]
         } | null
         if (Array.isArray(flowJson?.broken)) setBrokenFlows(flowJson.broken)
+        if (Array.isArray(flowJson?.lastJobs)) setLastJobs(flowJson.lastJobs)
       }
 
       setInstallerVersion(data.installerVersion ?? null)
@@ -796,7 +806,7 @@ export function InternalInventoryConnections({
                             platformSlots={platformSlots}
                             legacySlots={legacySlots}
                             platformStates={platformStates}
-                            brokenFlowPlatforms={brokenFlowPlatformsOf(device.id)}
+                            mismatchedPlatforms={mismatchedPlatformsOf(device.id)}
                             onSelect={() => {
                               setSelectedComputerId(null)
                               setSelectedDeviceId(device.id)
@@ -857,7 +867,8 @@ export function InternalInventoryConnections({
         }
         platformAccounts={platformAccounts}
         calibrationPlatforms={calibrationPlatforms}
-        brokenFlowPlatforms={selectedDeviceTarget ? brokenFlowPlatformsOf(selectedDeviceTarget.device.id) : []}
+        brokenFlows={brokenFlows.filter((flow) => flow.deviceId === selectedDeviceTarget?.device.id)}
+        lastJobs={lastJobs.filter((job) => job.deviceId === selectedDeviceTarget?.device.id)}
         checking={
           selectedDeviceTarget !== null &&
           (checkingTarget === 'all' || checkingTarget === selectedDeviceTarget.device.id)
@@ -1041,7 +1052,7 @@ function MobilePhoneCard({
   platformSlots,
   legacySlots,
   platformStates,
-  brokenFlowPlatforms,
+  mismatchedPlatforms,
   onSelect,
 }: {
   device: Device
@@ -1052,7 +1063,7 @@ function MobilePhoneCard({
   platformSlots: readonly DevicePlatformAccountSlotView[]
   legacySlots: readonly DeviceAccountSlotView[]
   platformStates: readonly DevicePlatformStateView[]
-  brokenFlowPlatforms: readonly MobileMcpPlatform[]
+  mismatchedPlatforms: readonly MobileMcpPlatform[]
   onSelect: () => void
 }) {
   return (
@@ -1131,7 +1142,7 @@ function MobilePhoneCard({
           })
           const platformHasError =
             doesPlatformNeedCalibration(platform, platformStates, platformSlots) ||
-            brokenFlowPlatforms.includes(platform)
+            mismatchedPlatforms.includes(platform)
 
           return (
             <div

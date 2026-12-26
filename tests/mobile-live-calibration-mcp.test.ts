@@ -595,7 +595,10 @@ describe('end-to-end live calibration via /api/agent-mcp/native & connector poll
       const flowsOf = (device: string) =>
         client.callTool({ name: 'livou_get_phone_flows', arguments: { device } })
       expect((await flowsOf('RRCT602T43R')).structuredContent).toMatchObject({
-        flows: [{ platform: 'shopee', kind: 'read_metrics', versions: [], run: null }],
+        flows: [
+          { platform: 'shopee', kind: 'upload_post', versions: [], run: null },
+          { platform: 'shopee', kind: 'read_metrics', versions: [], run: null },
+        ],
       })
       expect(await flowsOf('PRIVATEHP')).toMatchObject({
         isError: true,

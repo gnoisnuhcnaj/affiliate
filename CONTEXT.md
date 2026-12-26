@@ -229,11 +229,13 @@ Pemetaan akun ke HP Android fisik mendukung dua lapis yang saling selaras: slot 
 _Avoid_: mengasumsikan sesi aplikasi sehat ketika sudah terdeteksi logout/app kosong/salah akun, memblokir penjadwalan untuk slot baru berstatus `Belum Dicek`
 
 **Alur HP**:
-Urutan langkah yang diajarkan agent di satu HP untuk satu platform, disimpan sebagai versi, lalu dijalankan Connector sendiri tanpa agent (ADR-0097). Jenis yang ada baru **Baca Performa** untuk Shopee. Versi baru harus lolos **Uji** di HP yang sama dan diaktifkan manusia lewat *Pakai versi ini*; hanya satu versi yang dipakai per HP dan platform.
-_Avoid_: script HP (agent tidak mengirim kode), alur bawaan (itu kode upload di Connector), selector (itu kamus tombol ADR-0089)
+Urutan langkah yang diajarkan agent di satu HP untuk satu platform, disimpan sebagai versi, lalu dijalankan Connector sendiri tanpa agent (ADR-0097). Jenisnya **Upload Konten** (ADR-0098) dan **Baca Performa**, keduanya baru untuk Shopee. Versi baru harus lolos **Uji** di HP yang sama dan diaktifkan manusia lewat *Pakai versi ini*; hanya satu versi yang dipakai per HP dan platform.
+Alur Upload berhenti di depan tombol Posting; yang menekannya selalu Connector, dan bila alurnya tidak cocok upload dilanjutkan dengan **langkah bawaan**.
+_Avoid_: script HP (agent tidak mengirim kode), langkah bawaan (itu kode upload di Connector), selector (itu kamus tombol ADR-0089)
 
 **Kalibrasi Alur**:
 Sesi belajar satu Alur HP: agent mencoba langkah, melaporkan hasilnya satu per satu ke website, lalu menyimpan versi. **Kalibrasi ulang** dimulai dari **langkah yang rusak**, yaitu langkah tempat alur berhenti karena layar aplikasi berubah.
+Untuk upload, **video contoh** dari satu Content disalin ke HP dulu dan tidak pernah diterbitkan.
 _Avoid_: menyebut alur rusak saat HP terkunci atau logout (itu masalah HP, bukan alur)
 
 **Penjadwalan Mobile MCP, Blok Sesi Akun (1 Jam), & Jam Sibuk HP**:

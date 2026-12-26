@@ -1,7 +1,7 @@
 # ADR-0097: Alur HP diajarkan agent sekali, lalu dijalankan web sendiri
 
 Tanggal: 2026-12-26
-Status: diterima (melengkapi ADR-0089)
+Status: diterima (melengkapi ADR-0089; alur upload ditambahkan oleh ADR-0098)
 
 ## Konteks
 
@@ -55,4 +55,4 @@ yang berhasil tidak menyisakan baris karena hasilnya sudah ada di riwayat metrik
 - Connector lama tidak mengenal aksi baru. Connector di PC kantor harus diperbarui sebelum uji
   pertama bisa berjalan; server tetap menerima Connector lama tanpa perubahan.
 - Unggahan Shopee yang hanya punya link profil baru terbaca bila alurnya mencari lewat caption.
-- Alur untuk mengunggah belum diizinkan. Itu perlu aturan konfirmasi sendiri dan keputusan baru.
+- Alur untuk mengunggah punya aturan sendiri, lihat ADR-0098.

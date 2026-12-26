@@ -4,7 +4,9 @@ import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
 import {
   accounts,
+  autoSchedulePublications,
   autoScheduleStages,
+  contentProducts,
   contents,
   devicePlatformAccountSlots,
   mobileFlowRuns,
@@ -17,17 +19,20 @@ import {
 import { canonicalProfileUrl } from '@/connector/core/mobile-platform-uploader'
 import {
   canFlowReachPost,
+  canFlowUpload,
   isMobileFlowTarget,
   MOBILE_FLOW_TARGETS,
-  mobileFlowStepsSchema,
+  mobileFlowStepsSchemas,
   type FlowStepStatus,
   type MobileFlowKind,
   type MobileFlowPost,
   type MobileFlowStep,
+  type MobileFlowUpload,
 } from '@/connector/protocol/mobile-flow'
-import { normalizeUsername } from './auto-schedule'
-import type { MobileMcpPlatform } from './device-slot-types'
+import { accountIdentityKey, normalizeUsername } from './auto-schedule'
+import { lookupDeviceSlot, type MobileMcpPlatform } from './device-slot-types'
 import type { DeviceFlowView, FlowRunStep, FlowRunView, FlowVersionView } from './mobile-flow-types'
+import { getAccountDeviceSlotMap } from './workspaces/device-account-slots'
 import {
   WorkspaceConflictError,
   WorkspaceInputError,
@@ -76,6 +81,87 @@ const SUGGESTED_STEPS: Record<MobileFlowKind, readonly MobileFlowStep[]> = {
       title: 'Baca jumlah komentar',
       optional: true,
       action: { do: 'read', metric: 'comments', target: ['komentar', 'comments'] },
+    },
+  ],
+  upload_post: [
+    {
+      id: 'buka-live-video',
+      title: 'Buka Live & Video',
+      action: { do: 'tap', target: ['tab_bar_button_video_and_live', 'Live & Video'] },
+    },
+    {
+      id: 'buat-video',
+      title: 'Tekan tombol buat video',
+      action: { do: 'tap', target: ['click top right create icon', 'exact:Buat Video'] },
+    },
+    {
+      id: 'buka-galeri',
+      title: 'Buka galeri',
+      optional: true,
+      action: {
+        do: 'tap',
+        target: ['com.shopee.id:id/ll_gallery_entrance', 'com.shopee.id:id/tv_gallery_entrance'],
+      },
+    },
+    { id: 'tab-video', title: 'Pilih tab Video', optional: true, action: { do: 'tap', target: ['exact:Video'] } },
+    { id: 'pilih-video', title: 'Pilih video', action: { do: 'pick_media' } },
+    {
+      id: 'lanjut-galeri',
+      title: 'Lanjut dari galeri',
+      action: { do: 'tap', target: ['com.shopee.id:id/tv_pick_top_next', 'exact:Berikutnya', 'exact:Lanjut'] },
+    },
+    {
+      id: 'tutup-tips',
+      title: 'Tutup tips bila ada',
+      optional: true,
+      action: { do: 'close_popup', target: ['com.shopee.id:id/btn_next'] },
+    },
+    {
+      id: 'lanjut-edit',
+      title: 'Lanjut dari edit video',
+      action: { do: 'tap', target: ['com.shopee.id:id/tv_compress', 'exact:Berikutnya', 'exact:Lanjut'] },
+    },
+    {
+      id: 'tambah-produk',
+      title: 'Buka daftar produk',
+      each: 'product',
+      action: {
+        do: 'tap',
+        target: [
+          'com.shopee.id.dfpluginshopee16:id/tv_add_more',
+          'com.shopee.id.dfpluginshopee16:id/add_product_panel_view',
+          'Tambah Produk',
+        ],
+      },
+    },
+    {
+      id: 'cari-produk',
+      title: 'Cari nama produk',
+      each: 'product',
+      action: { do: 'type_product', target: ['edittext'] },
+    },
+    {
+      id: 'pilih-produk',
+      title: 'Tambah produk yang cocok',
+      each: 'product',
+      action: { do: 'tap_product', target: ['exact:Tambah'] },
+    },
+    {
+      id: 'simpan-produk',
+      title: 'Simpan produk',
+      each: 'product',
+      action: { do: 'tap', target: ['exact:Selesai', 'exact:Simpan', 'exact:Konfirmasi'] },
+    },
+    {
+      id: 'isi-caption',
+      title: 'Isi caption',
+      action: { do: 'type_caption', target: ['com.shopee.id.dfpluginshopee16:id/et_caption'] },
+    },
+    { id: 'tutup-keyboard', title: 'Tutup keyboard', action: { do: 'back' } },
+    {
+      id: 'siap-posting',
+      title: 'Siap di tombol Posting',
+      action: { do: 'publish', target: ['com.shopee.id.dfpluginshopee16:id/btn_post', 'exact:Posting'] },
     },
   ],
 }
@@ -139,6 +225,7 @@ function toRunView(row: RunRow, post: FlowRunView['post'], now: number): FlowRun
     message: row.message,
     screenshotKey: row.screenshotKey,
     post,
+    mediaReady: row.mediaReadyAt !== null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     finishedAt: row.finishedAt,
@@ -197,19 +284,27 @@ export async function listDeviceFlows(
   const shown = MOBILE_FLOW_TARGETS.map(({ platform, kind }) =>
     runRows.find((row) => row.platform === platform && row.kind === kind),
   )
-  const postIds = shown.flatMap((run) => (run?.unggahanId ? [run.unggahanId] : []))
-  const posts =
+  const idsOf = (key: 'unggahanId' | 'contentId') => shown.flatMap((run) => run?.[key] ?? [])
+  const [postIds, contentIds] = [idsOf('unggahanId'), idsOf('contentId')]
+  const [posts, practiced] = await Promise.all([
     postIds.length > 0
-      ? await db
+      ? db
           .select({ id: unggahans.id, contentCode: contents.contentCode, link: unggahans.linkUpload })
           .from(unggahans)
           .innerJoin(contents, eq(contents.id, unggahans.contentId))
           .where(inArray(unggahans.id, postIds))
-      : []
+      : [],
+    contentIds.length > 0
+      ? db
+          .select({ id: contents.id, contentCode: contents.contentCode, link: sql<null>`null` })
+          .from(contents)
+          .where(inArray(contents.id, contentIds))
+      : [],
+  ])
   return MOBILE_FLOW_TARGETS.map(({ platform, kind }, index) => {
     const mine = (row: { platform: string; kind: string }) => row.platform === platform && row.kind === kind
     const run = shown[index]
-    const post = posts.find((candidate) => candidate.id === run?.unggahanId)
+    const post = [...posts, ...practiced].find(({ id }) => id === run?.unggahanId || id === run?.contentId)
     return {
       deviceId,
       platform,
@@ -417,8 +512,121 @@ export async function listPhonePosts(
   })
 }
 
-function parseSteps(raw: unknown): MobileFlowStep[] {
-  const parsed = mobileFlowStepsSchema.safeParse(raw)
+/** Videos this phone could upload, with the texts and products a scheduled upload would use. */
+export async function listPhoneUploads(
+  db: DbConnection,
+  workspaceId: string,
+  deviceId: string,
+  platform: MobileMcpPlatform,
+): Promise<MobileFlowUpload[]> {
+  const [slots, platformAccounts] = await Promise.all([
+    getAccountDeviceSlotMap(db, workspaceId),
+    db
+      .select({ id: accounts.id, username: accounts.username, groupName: accounts.groupName })
+      .from(accounts)
+      .where(
+        and(
+          eq(accounts.platform, platform),
+          isNull(accounts.archivedAt),
+          or(eq(accounts.workspaceId, workspaceId), isNull(accounts.workspaceId)),
+        ),
+      ),
+  ])
+  const accountByIdentity = new Map(
+    platformAccounts
+      .filter((account) => lookupDeviceSlot(slots, { ...account, platform })?.deviceId === deviceId)
+      .map((account) => [accountIdentityKey(account), account]),
+  )
+  if (accountByIdentity.size === 0) return []
+
+  const videos = (
+    await db
+      .select({
+        id: contents.id,
+        contentCode: contents.contentCode,
+        identity: contents.accountUsername,
+        caption: autoSchedulePublications.caption,
+      })
+      .from(contents)
+      .leftJoin(autoSchedulePublications, eq(autoSchedulePublications.contentId, contents.id))
+      .where(
+        and(
+          eq(contents.jenis, 'reel'),
+          isNotNull(contents.videoFilename),
+          isNotNull(contents.accountUsername),
+          or(eq(contents.workspaceId, workspaceId), isNull(contents.workspaceId)),
+        ),
+      )
+      .orderBy(desc(contents.uploadedAt))
+  )
+    .filter((video) => accountByIdentity.has(normalizeUsername(video.identity ?? '')))
+    .slice(0, 20)
+  if (videos.length === 0) return []
+  const featured = await db
+    .select({ contentId: contentProducts.contentId, name: contentProducts.productName })
+    .from(contentProducts)
+    .where(inArray(contentProducts.contentId, videos.map((video) => video.id)))
+    .orderBy(contentProducts.position)
+
+  return videos.flatMap((video) => {
+    const account = accountByIdentity.get(normalizeUsername(video.identity ?? ''))
+    const productNames = featured.filter((row) => row.contentId === video.id).map((row) => row.name)
+    if (!account || productNames.length === 0) return []
+    return [
+      {
+        contentId: video.id,
+        contentCode: video.contentCode,
+        accountId: account.id,
+        expectedUsername: normalizeUsername(account.username),
+        // Practice never goes public, so a Content without a caption yet still works.
+        caption: video.caption?.trim() || 'Uji kalibrasi upload',
+        productNames,
+      },
+    ]
+  })
+}
+
+/** What a lesson or a test works on: a live post to read, or a Content to fill in. */
+type FlowSample = { kind: 'read_metrics'; post: MobileFlowPost } | { kind: 'upload_post'; upload: MobileFlowUpload }
+
+const sampleColumns = (sample: FlowSample) =>
+  sample.kind === 'read_metrics'
+    ? { unggahanId: sample.post.unggahanId }
+    : { contentId: sample.upload.contentId, accountId: sample.upload.accountId }
+
+const sampleId = (sample: FlowSample) =>
+  sample.kind === 'read_metrics' ? sample.post.unggahanId : sample.upload.contentId
+
+async function listSamples(db: DbConnection, scope: FlowScope): Promise<FlowSample[]> {
+  if (scope.kind === 'upload_post') {
+    const uploads = await listPhoneUploads(db, scope.workspaceId, scope.deviceId, scope.platform)
+    return uploads.map((upload) => ({ kind: 'upload_post', upload }))
+  }
+  const posts = await listPhonePosts(db, scope.workspaceId, [scope.deviceId], scope.platform)
+  return posts.map(({ post }) => ({ kind: 'read_metrics', post }))
+}
+
+function canUseSample(platform: string, steps: readonly MobileFlowStep[], sample: FlowSample): boolean {
+  return sample.kind === 'read_metrics'
+    ? canFlowReachPost(steps, sample.post)
+    : canFlowUpload(platform, steps, sample.upload)
+}
+
+const MISSING_SAMPLE: Record<MobileFlowKind, { learn: string; test: string }> = {
+  read_metrics: {
+    learn:
+      'Belum ada postingan dari akun di HP ini untuk dijadikan contoh. Tautkan akunnya dan unggah satu konten dulu.',
+    test: 'Tidak ada postingan yang bisa dipakai menguji alur ini. Alur butuh link postingan, atau caption minimal 6 huruf.',
+  },
+  upload_post: {
+    learn:
+      'Belum ada video untuk dijadikan contoh. Siapkan satu Content video yang akunnya ada di HP ini dan sudah punya produk.',
+    test: 'Tidak ada video yang bisa dipakai menguji alur ini. Alurnya juga harus memasang produk.',
+  },
+}
+
+function parseSteps(kind: MobileFlowKind, raw: unknown): MobileFlowStep[] {
+  const parsed = mobileFlowStepsSchemas[kind].safeParse(raw)
   if (parsed.success) return parsed.data
   const [issue] = parsed.error.issues
   const where = issue && issue.path.length > 0 ? `Langkah ${Number(issue.path[0]) + 1}: ` : ''
@@ -461,7 +669,8 @@ export interface StartedCalibration {
   basedOn: 'this_phone' | 'other_phone' | 'suggestion'
   steps: readonly MobileFlowStep[]
   brokenStep: { id: string; message: string | null } | null
-  samplePost: MobileFlowPost
+  samplePost?: MobileFlowPost
+  sampleUpload?: MobileFlowUpload
 }
 
 /** Opens a learning run so people can follow the agent step by step on the website. */
@@ -475,13 +684,9 @@ export async function startFlowCalibration(
   const conflict = await describePhoneConflict(db, device, now)
   if (conflict) throw new WorkspaceConflictError(conflict)
 
-  const posts = await listPhonePosts(db, scope.workspaceId, [scope.deviceId], scope.platform)
-  const sample = posts.find((entry) => entry.post.isPostLink) ?? posts[0]
-  if (!sample) {
-    throw new WorkspaceInputError(
-      'Belum ada postingan dari akun di HP ini untuk dijadikan contoh. Tautkan akunnya dan unggah satu konten dulu.',
-    )
-  }
+  const samples = await listSamples(db, scope)
+  const sample = samples.find((entry) => entry.kind === 'read_metrics' && entry.post.isPostLink) ?? samples[0]
+  if (!sample) throw new WorkspaceInputError(MISSING_SAMPLE[scope.kind].learn)
 
   return db.transaction(async (transaction) => {
     const tx = transaction as DbConnection
@@ -547,7 +752,7 @@ export async function startFlowCalibration(
           ? { ...step, status: 'failed', ...(brokenStep.message ? { message: brokenStep.message } : {}) }
           : step,
       ),
-      unggahanId: sample.post.unggahanId,
+      ...sampleColumns(sample),
       actor,
       createdAt: nowIso,
       updatedAt: nowIso,
@@ -557,7 +762,7 @@ export async function startFlowCalibration(
       basedOn: own[0] ? 'this_phone' : other ? 'other_phone' : 'suggestion',
       steps,
       brokenStep,
-      samplePost: sample.post,
+      ...(sample.kind === 'read_metrics' ? { samplePost: sample.post } : { sampleUpload: sample.upload }),
     }
   })
 }
@@ -617,21 +822,25 @@ export async function reportLearningStep(
 
 async function insertTestRun(tx: DbConnection, flow: FlowRow, actor: string, nowIso: string): Promise<string> {
   const scope = scopeOf(flow)
-  const posts = await listPhonePosts(tx, scope.workspaceId, [scope.deviceId], scope.platform)
-  const reachable = posts.filter((entry) => canFlowReachPost(flow.steps, entry.post))
-  // A post that just failed may have been taken down, so a retry looks at another one first.
+  const usable = (await listSamples(tx, scope)).filter((sample) =>
+    canUseSample(scope.platform, flow.steps, sample),
+  )
+  // A sample that just failed may have been taken down, so a retry looks at another one first.
   const [lastFailed] = await tx
-    .select({ unggahanId: mobileFlowRuns.unggahanId, status: mobileFlowRuns.status })
+    .select({ unggahanId: mobileFlowRuns.unggahanId, contentId: mobileFlowRuns.contentId })
     .from(mobileFlowRuns)
-    .where(and(eq(mobileFlowRuns.flowId, flow.id), ne(mobileFlowRuns.mode, 'learn'), eq(mobileFlowRuns.status, 'failed')))
+    .where(
+      and(
+        eq(mobileFlowRuns.flowId, flow.id),
+        ne(mobileFlowRuns.mode, 'learn'),
+        eq(mobileFlowRuns.status, 'failed'),
+      ),
+    )
     .orderBy(desc(mobileFlowRuns.createdAt))
     .limit(1)
-  const sample = reachable.find((entry) => entry.post.unggahanId !== lastFailed?.unggahanId) ?? reachable[0]
-  if (!sample) {
-    throw new WorkspaceInputError(
-      'Tidak ada postingan yang bisa dipakai menguji alur ini. Alur butuh link postingan, atau caption minimal 6 huruf.',
-    )
-  }
+  const failedId = lastFailed?.unggahanId ?? lastFailed?.contentId
+  const sample = usable.find((entry) => sampleId(entry) !== failedId) ?? usable[0]
+  if (!sample) throw new WorkspaceInputError(MISSING_SAMPLE[scope.kind].test)
   await tx
     .update(mobileFlowRuns)
     .set({ status: 'cancelled', finishedAt: nowIso, updatedAt: nowIso })
@@ -647,7 +856,7 @@ async function insertTestRun(tx: DbConnection, flow: FlowRow, actor: string, now
     mode: 'test',
     status: 'queued',
     steps: waitingSteps(flow.steps),
-    unggahanId: sample.post.unggahanId,
+    ...sampleColumns(sample),
     actor,
     createdAt: nowIso,
     updatedAt: nowIso,
@@ -662,11 +871,11 @@ export async function saveCalibratedFlow(
   input: { runId: string; steps: unknown; note?: string; actor: string },
   now = Date.now(),
 ): Promise<{ flowId: string; version: number; testRunId: string }> {
-  const steps = parseSteps(input.steps)
   return db.transaction(async (transaction) => {
     const tx = transaction as DbConnection
     const run = await requireOpenLearningRun(tx, workspaceId, input.runId)
     const scope = scopeOf(run)
+    const steps = parseSteps(scope.kind, input.steps)
     await lockFlowScope(tx, scope)
     const [latest] = await tx
       .select({ version: sql<number>`coalesce(max(${mobileFlows.version}), 0)::int` })

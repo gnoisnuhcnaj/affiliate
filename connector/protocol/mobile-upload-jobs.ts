@@ -1,7 +1,9 @@
 import { z } from 'zod'
 import { mobileCalibrationConfigSchema } from './mobile-calibration'
 import {
+  completeFlowPreparationRequestSchema,
   completeFlowRunRequestSchema,
+  getUploadFlowRequestSchema,
   pollDueFlowRunsRequestSchema,
   reportFlowStepRequestSchema,
 } from './mobile-flow'
@@ -186,6 +188,8 @@ export const mobileUploadJobRequestSchema = z.discriminatedUnion('action', [
   pollDueFlowRunsRequestSchema,
   reportFlowStepRequestSchema,
   completeFlowRunRequestSchema,
+  completeFlowPreparationRequestSchema,
+  getUploadFlowRequestSchema,
 ])
 
 export type MobileUploadJobRequest = z.infer<typeof mobileUploadJobRequestSchema>

@@ -1,5 +1,5 @@
 import 'server-only'
-import { and, eq, inArray, isNull, or } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm'
 import { NextResponse } from 'next/server'
 import { getDbOrThrow, type DbConnection } from '@/db'
 import {
@@ -7,6 +7,7 @@ import {
   autoScheduleQueue,
   autoScheduleStages,
   contents,
+  mobileFlowRuns,
   workspaceBridges,
   workspaceDevices,
 } from '@/db/schema'
@@ -98,9 +99,7 @@ export async function resolveBridgeStageMediaManifest(
     )
     .limit(1)
 
-  if (!record) {
-    throw new WorkspaceNotFoundError('Stage media mobile tidak ditemukan untuk bridge ini')
-  }
+  if (!record) return resolveFlowMediaManifest(db, scope, queueId)
 
   const snapshotKeys = record.submissionSnapshot?.mediaKeys
   const rawKeys =
@@ -108,6 +107,58 @@ export async function resolveBridgeStageMediaManifest(
       ? snapshotKeys
       : await contentMediaKeys(db, record.contentId)
 
+  return {
+    queueId,
+    stageId: record.stageId,
+    deviceId: record.deviceId,
+    deviceSerial: record.deviceSerial,
+    items: buildMediaItems(queueId, rawKeys),
+  }
+}
+
+/** Media of a calibration lesson or test (ADR-0098), only while the connector holds its claim. */
+async function resolveFlowMediaManifest(
+  db: DbConnection,
+  scope: VerifiedBridgeScope,
+  runId: string,
+): Promise<MobileUploadMediaManifest> {
+  const [run] = await db
+    .select({
+      contentId: contents.id,
+      deviceId: workspaceDevices.id,
+      deviceSerial: workspaceDevices.serial,
+    })
+    .from(mobileFlowRuns)
+    .innerJoin(contents, eq(contents.id, mobileFlowRuns.contentId))
+    .innerJoin(
+      workspaceDevices,
+      and(
+        eq(workspaceDevices.id, mobileFlowRuns.deviceId),
+        eq(workspaceDevices.workspaceId, mobileFlowRuns.workspaceId),
+        eq(workspaceDevices.bridgeId, scope.bridgeId),
+      ),
+    )
+    .where(
+      and(
+        eq(mobileFlowRuns.id, runId),
+        eq(mobileFlowRuns.workspaceId, scope.workspaceId),
+        eq(mobileFlowRuns.status, 'running'),
+        isNotNull(mobileFlowRuns.claimTokenHash),
+        or(eq(contents.workspaceId, scope.workspaceId), isNull(contents.workspaceId)),
+      ),
+    )
+    .limit(1)
+  if (!run) throw new WorkspaceNotFoundError('Stage media mobile tidak ditemukan untuk bridge ini')
+  return {
+    queueId: runId,
+    stageId: runId,
+    deviceId: run.deviceId,
+    deviceSerial: run.deviceSerial,
+    items: buildMediaItems(runId, await contentMediaKeys(db, run.contentId)),
+  }
+}
+
+function buildMediaItems(queueId: string, rawKeys: readonly string[]): MobileUploadMediaItem[] {
   if (
     rawKeys.length === 0 ||
     rawKeys.length > MAX_MEDIA_ITEMS_PER_JOB ||
@@ -116,7 +167,7 @@ export async function resolveBridgeStageMediaManifest(
     throw new WorkspaceInputError('Daftar media Content tidak valid')
   }
 
-  const items: MobileUploadMediaItem[] = rawKeys.map((objectKey, index) => {
+  return rawKeys.map((objectKey, index) => {
     let fileName: string
     try {
       fileName = buildDeviceMediaFileName(index, objectKey)
@@ -131,14 +182,6 @@ export async function resolveBridgeStageMediaManifest(
       downloadPath: `/api/internal-mobile-upload/media?queueId=${encodeURIComponent(queueId)}&index=${index}`,
     }
   })
-
-  return {
-    queueId,
-    stageId: record.stageId,
-    deviceId: record.deviceId,
-    deviceSerial: record.deviceSerial,
-    items,
-  }
 }
 
 /** Stream one verified media item belonging to an active Mobile MCP stage on this bridge. */

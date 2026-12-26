@@ -4,6 +4,7 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult, type Tool } from '@modelcontextprotocol/sdk/types.js'
 import { readAuthJson } from '@/lib/auth/request-security'
 import type { AuthorizeNativeMobileCall, NativeMobileCall, NativeMobileMcp } from '@/connector/core/mobile-mcp-native'
+import type { NativeToolGuard } from './native-tap-guard'
 
 export interface NativeLocalToolHandler<Principal> {
   definitions: readonly Tool[]
@@ -26,6 +27,8 @@ export interface NativeMobileMcpDependencies<Principal> {
   invocationTransport?(principal: Principal, invocation: { requestId: string | number; signal: AbortSignal }): Pick<NativeMobileMcp, 'callTool'>
   /** Optional server-side companion tools (e.g. live selector calibration) executed directly after auth. */
   localTools?: NativeLocalToolHandler<Principal>
+  /** Optional last check that may refuse a call before it reaches the phone. */
+  guard?: NativeToolGuard
 }
 
 /** Internal native-contract adapter only. No public route or customer release gate is opened.
@@ -60,8 +63,17 @@ export async function handleNativeMobileMcp<Principal>(request: Request, depende
         if (handled) return handled
       }
       // Native device/path/batch arguments go to the policy unchanged. No app-only wrapper fields.
-      const transport = dependencies.invocationTransport?.(principal, { requestId: extra.requestId, signal: extra.signal }) ?? dependencies.transport
-      return await transport.callTool(message.params.name, message.params.arguments ?? {}, authorize, extra.signal)
+      const transportFor = (requestId: string | number) =>
+        dependencies.invocationTransport?.(principal, { requestId, signal: extra.signal }) ?? dependencies.transport
+      const args = message.params.arguments ?? {}
+      const refusal = await dependencies.guard?.(message.params.name, args, () =>
+        // Its own operation identity: this read must never be mistaken for the agent's call.
+        transportFor(`${extra.requestId}:screen`).callTool(
+          'mobile_list_elements_on_screen', { device: args.device, format: 'json' }, authorize, extra.signal,
+        ),
+      )
+      if (refusal) return { isError: true, content: [{ type: 'text' as const, text: refusal }] }
+      return await transportFor(extra.requestId).callTool(message.params.name, args, authorize, extra.signal)
     } catch {
       // Do not echo native paths, secrets or ambiguous transport errors. Never retry a tool call here.
       return { isError: true, content: [{ type: 'text' as const, text: 'Native mobile command unavailable; inspect execution status before retrying' }] }

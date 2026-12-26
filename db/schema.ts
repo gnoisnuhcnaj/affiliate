@@ -1816,6 +1816,12 @@ export const mobileFlowRuns = pgTable(
     status: text('status').notNull(),
     steps: jsonb('steps').$type<import('@/lib/mobile-flow-types').FlowRunStep[]>().notNull(),
     unggahanId: text('unggahan_id').references(() => unggahans.id, { onDelete: 'set null' }),
+    /** Content whose video, caption and products an upload flow practises with. */
+    contentId: text('content_id').references(() => contents.id, { onDelete: 'set null' }),
+    /** Account the upload flow opens; the phone must be signed in with it. */
+    accountId: text('account_id'),
+    /** Set while the example video of a learning session is on the phone. */
+    mediaReadyAt: text('media_ready_at'),
     metrics: jsonb('metrics').$type<import('@/connector/protocol/mobile-flow').FlowMetrics>(),
     message: text('message'),
     screenshotKey: text('screenshot_key'),

@@ -8,6 +8,7 @@ import { createNativeUserOperations, type NativeCapabilities } from './native-us
 import { nativeInvocationId } from './native-invocation'
 import { createNativeQueuedTransport } from './native-queued-transport'
 import { handleNativeMobileMcp, type NativeLocalToolHandler } from './native-server'
+import type { NativeToolGuard } from './native-tap-guard'
 
 interface VerifiedNativeHttpSession {
   /** Server-resolved session bound to the verified delegation and identity, not mcp-session-id alone. */
@@ -42,6 +43,8 @@ export async function handleNativeUserRequest(request: Request, options: {
   reviewOperations?: false
   /** Optional server-side companion tools executed directly after verified OAuth control session. */
   localTools?: NativeLocalToolHandler<Awaited<ReturnType<typeof createNativeUserOperations>>['invocationBinding']>
+  /** Optional last check that may refuse a call before it reaches the phone. */
+  guard?: NativeToolGuard
 }) {
   const headers = { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' }
   const reject = (status: number) => Response.json({ error: 'native_session_unavailable' }, { status, headers })
@@ -78,5 +81,6 @@ export async function handleNativeUserRequest(request: Request, options: {
       signal: AbortSignal.any([request.signal, invocation.signal]), timeoutMs: options.timeoutMs, pollMs: options.pollMs,
     }),
     ...(options.localTools ? { localTools: options.localTools } : {}),
+    ...(options.guard ? { guard: options.guard } : {}),
   })
 }

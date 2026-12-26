@@ -55,7 +55,13 @@ import { detectPlatformByMarker } from './link-validation'
 import { recordConnectorBridgeRuntime } from './connector-bridge-status'
 import { getMobileCalibrationConfig } from './mobile-calibration-server'
 import { decodeFailureScreenshot, privateMobileScreenshotObjectKey } from './mobile-failure-screenshot'
-import { completeFlowRun, pollDueFlowRuns, reportConnectorFlowStep } from './mobile-flow-runs'
+import {
+  completeFlowPreparation,
+  completeFlowRun,
+  openUploadFlowRun,
+  pollDueFlowRuns,
+  reportConnectorFlowStep,
+} from './mobile-flow-runs'
 import { listPhonesInCalibration } from './mobile-flows'
 import { authenticateMobileUploadBridge } from './mobile-upload-media'
 import { syncRowStatus } from './publication-dispatch'
@@ -1282,6 +1288,53 @@ export async function checkpointMobileUploadJob(
 
     return { ok: true as const, leaseExpiresAt }
   })
+}
+
+/** The video upload a connector is holding right now, or null when a stored flow cannot serve it. */
+async function resolveClaimedUpload(
+  db: DbConnection,
+  scope: VerifiedBridgeScope,
+  input: { stageId: string; deviceSerial: string; claimToken: string },
+) {
+  const [claimed] = await db
+    .select({
+      deviceId: workspaceDevices.id,
+      generation: workspaceBridges.generation,
+      snapshot: autoScheduleStages.submissionSnapshot,
+      kind: autoScheduleStages.kind,
+      platform: autoScheduleQueue.platform,
+      contentId: autoScheduleQueue.contentId,
+      accountId: autoScheduleQueue.accountId,
+      jenis: contents.jenis,
+    })
+    .from(autoScheduleStages)
+    .innerJoin(autoScheduleQueue, eq(autoScheduleQueue.id, autoScheduleStages.queueId))
+    .innerJoin(contents, eq(contents.id, autoScheduleQueue.contentId))
+    .innerJoin(
+      workspaceDevices,
+      and(
+        eq(workspaceDevices.workspaceId, scope.workspaceId),
+        eq(workspaceDevices.bridgeId, scope.bridgeId),
+        eq(workspaceDevices.serial, input.deviceSerial),
+        eq(workspaceDevices.activeJobId, activeJobTag(input.stageId)),
+      ),
+    )
+    .innerJoin(
+      workspaceBridges,
+      and(eq(workspaceBridges.id, scope.bridgeId), isNull(workspaceBridges.revokedAt)),
+    )
+    .where(and(eq(autoScheduleStages.id, input.stageId), eq(autoScheduleStages.status, 'progress')))
+    .limit(1)
+  if (
+    !claimed ||
+    claimed.generation !== scope.generation ||
+    claimed.snapshot?.execution?.claimHash !== sha256(input.claimToken)
+  ) {
+    throw new WorkspaceConflictError('Claim job HP tidak lagi berlaku')
+  }
+  const { deviceId, platform, contentId, accountId } = claimed
+  if (claimed.kind !== 'main' || claimed.jenis !== 'reel') return null
+  return { workspaceId: scope.workspaceId, deviceId, platform, contentId, accountId }
 }
 
 /** Finalize a claimed Mobile MCP job (`published` creating/updating `Unggahan`, `failed`, or `uncertain`) and release the device lease. */
@@ -3440,8 +3493,17 @@ export async function handleMobileUploadJobsRequest(
       return NextResponse.json(result, { headers: PRIVATE_NO_STORE })
     }
     if (payload.action === 'poll_due_flow_runs') {
-      const runs = await pollDueFlowRuns(db, scope, payload.idleSerials, now)
-      return NextResponse.json({ runs }, { headers: PRIVATE_NO_STORE })
+      const work = await pollDueFlowRuns(db, scope, payload.idleSerials, now)
+      return NextResponse.json(work, { headers: PRIVATE_NO_STORE })
+    }
+    if (payload.action === 'complete_flow_preparation') {
+      await completeFlowPreparation(db, scope, payload, now)
+      return NextResponse.json({ ok: true }, { headers: PRIVATE_NO_STORE })
+    }
+    if (payload.action === 'get_upload_flow') {
+      const target = await resolveClaimedUpload(db, scope, payload)
+      const flow = target ? await openUploadFlowRun(db, target, now) : null
+      return NextResponse.json({ flow }, { headers: PRIVATE_NO_STORE })
     }
     if (payload.action === 'report_flow_step') {
       await reportConnectorFlowStep(db, scope, payload, now)

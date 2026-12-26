@@ -15,6 +15,7 @@ vi.mock('@/lib/workspaces/transaction', () => ({ withWorkspaceTransaction: mock.
 vi.mock('@/lib/workspaces/access', () => ({ requireWorkspacePermission: mock.permission }))
 vi.mock('@/lib/api-team', () => ({ getActiveStaffMember: mock.staff }))
 vi.mock('@/lib/mobile-flows', () => mock.flows)
+vi.mock('@/lib/phone-jobs', () => ({ listLastPhoneJobs: async () => [] }))
 
 import { handleInternalInventoryMobileFlows } from '@/lib/agent-auth/internal-inventory-mobile-flows'
 
@@ -58,6 +59,7 @@ it('lists broken flows, or one phone in detail', async () => {
   mock.flows.listDeviceFlows.mockResolvedValue([])
   expect(await (await run(new Request(url))).json()).toEqual({
     broken: [{ deviceId: 'hp-a', platform: 'shopee', kind: 'read_metrics' }],
+    lastJobs: [],
   })
   expect(await (await run(new Request(`${url}?deviceId=hp-a`))).json()).toEqual({ flows: [] })
   expect(mock.flows.listDeviceFlows).toHaveBeenCalledWith(db, 'office', 'hp-a')

@@ -114,14 +114,21 @@ When an office Android phone fails to find a button (for example after a TikTok,
 
 ## 8. Teaching a Phone Flow (ADR-0097)
 
-Section 7 repairs a *selector* inside a built-in script. A **phone flow** is a whole step list that you find once and the office connector then replays without any AI. Available today: `read_metrics` for Shopee (read views and engagement of a published post).
+Section 7 repairs a *selector* inside a built-in script. A **phone flow** is a whole step list that you find once and the office connector then replays without any AI. Available today, both for Shopee: `upload_post` (fill in a video post up to the publish button) and `read_metrics` (read views and engagement of a published post).
 
-1. **Start:** `livou_start_phone_flow({ device, platform: "shopee" })`. The reply holds a `runId`, the steps to start from, `brokenStep` when this is a repair, a `samplePost`, `phone.mobileToolDevice` for the `mobile_*` tools, and the rules.
+1. **Start:** `livou_start_phone_flow({ device, platform: "shopee", kind })`. The reply holds a `runId`, the steps to start from, `brokenStep` when this is a repair, a `samplePost` or `sampleUpload`, `phone.mobileToolDevice` for the `mobile_*` tools, and the rules.
 2. **Work step by step:** call `livou_report_phone_flow_step` with `status: "running"` before trying a step and `"ok"` or `"failed"` right after. The user watches this list live, so write titles and messages in plain Indonesian. If the reply contains `pausePhone`, stop touching the phone.
 3. **Repair, do not rewrite:** when `brokenStep` is set, walk through the earlier steps, fix that one, and keep the rest unchanged.
 4. **Save:** `livou_save_phone_flow({ runId, steps, note })`. This stores a new version and queues a test on the phone.
 5. **Wait for the test:** poll `livou_get_phone_flows({ device })`. If it fails, start again; the step that stopped is returned as `brokenStep`.
-6. **Hand over:** tell the user to compare the numbers under `/accounts` → **Devices** → the phone → **Shopee** → **Baca Performa** and press **Pakai versi ini**. Agents cannot switch a version on.
+6. **Hand over:** tell the user to compare the numbers under `/accounts` → **Devices** → the phone → **Shopee** → **Upload Konten** or **Baca Performa** (for uploads: the last screen) and press **Pakai versi ini**. Agents cannot switch a version on.
 7. **Stuck?** `livou_report_phone_flow_step({ runId, giveUp: true, message })` closes the session with a reason.
 
-Flows only navigate and read. Steps that would like, follow, comment, buy, edit, or delete are rejected when saved and again on the phone.
+Reading flows only navigate and read. Steps that would like, follow, comment, buy, edit, or delete are rejected when saved and again on the phone.
+
+For `upload_post` (ADR-0098):
+- Wait until `livou_get_phone_flows` shows `run.mediaReady: true`; the connector is copying the example video to the gallery.
+- Begin every attempt with `mobile_terminate_app` and `mobile_launch_app`, exactly as the connector will.
+- Practise with the caption and products of `sampleUpload`, but never write them into the steps. Mark the product steps with `each: "product"`.
+- **Never press the publish button.** Describe it in the last step with `publish`. During calibration the server refuses such taps, and every tap costs one extra screen read.
+- Leave the app without saving a draft when you are done.

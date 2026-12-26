@@ -43,7 +43,7 @@ import {
 } from '@/components/ui/sheet'
 import { Switch } from '@/components/ui/switch'
 import type { PlatformCalibrationOverrides } from '@/connector/protocol/mobile-calibration'
-import { MOBILE_FLOW_TARGETS } from '@/connector/protocol/mobile-flow'
+import { MOBILE_FLOW_TARGETS, type MobileFlowKind } from '@/connector/protocol/mobile-flow'
 import {
   doesDetectedHandleMatchAccount,
   getBrokenDeviceSlotIssue,
@@ -55,6 +55,7 @@ import {
   type DevicePlatformStateView,
   type MobileMcpPlatform,
 } from '@/lib/device-slot-types'
+import { describePhoneJob, needsCalibration, type LastPhoneJob } from '@/lib/phone-job-status'
 import { cn } from '@/lib/utils'
 import {
   ComputerOsTile,
@@ -166,15 +167,10 @@ const PLATFORM_CALIBRATION_MODULES: Record<
     },
     {
       key: 'upload',
+      // Shopee attaches its products while uploading, so there is no separate cart module.
       label: 'Upload Konten',
-      stepsHint: 'Shopee Video (+) · Galeri · Lanjut · Caption · Posting',
-      roles: ['create', 'gallery', 'next', 'caption', 'publish', 'popupDismiss', 'share', 'copyLink'],
-    },
-    {
-      key: 'product_cart',
-      label: 'Keranjang Produk',
-      stepsHint: 'Tambah Produk Affiliate · Pilih Produk · Simpan',
-      roles: ['cartMoreMenu', 'cartEdit', 'cartAddLink', 'cartSave'],
+      stepsHint: 'Shopee Video (+) · Galeri · Lanjut · Produk · Caption · Posting',
+      roles: ['create', 'gallery', 'next', 'caption', 'publish', 'popupDismiss', 'cartAddLink', 'cartSave'],
     },
   ],
   instagram: [
@@ -218,6 +214,27 @@ const PLATFORM_CALIBRATION_MODULES: Record<
     },
   ],
 }
+
+const hasUploadFlow = (platform: MobileMcpPlatform) =>
+  MOBILE_FLOW_TARGETS.some((flow) => flow.platform === platform && flow.kind === 'upload_post')
+
+/** The real job that proves a module works; switching accounts is proven by the account check. */
+const MODULE_JOB_KINDS: Partial<Record<string, LastPhoneJob['jobKind']>> = {
+  upload: 'content_upload',
+  product_cart: 'tiktok_cart',
+  comment_link: 'mobile_comment',
+}
+
+/** Accordion value of a module; an upload that can be taught lives in its own flow panel. */
+const moduleValue = (platform: MobileMcpPlatform, moduleKey: string) =>
+  moduleKey === 'upload' && hasUploadFlow(platform) ? 'upload_post' : moduleKey
+
+const JOB_TONE_TEXT = {
+  success: 'text-success',
+  destructive: 'text-destructive',
+  warning: 'text-warning',
+  muted: 'text-muted-foreground',
+} as const
 
 export function doesPlatformNeedCalibration(
   platform: MobileMcpPlatform,
@@ -585,8 +602,10 @@ export interface DeviceDetailSheetProps {
   platformSlots: DevicePlatformAccountSlotView[]
   platformAccounts: AssignablePlatformAccountView[]
   calibrationPlatforms?: Partial<Record<MobileMcpPlatform, PlatformCalibrationOverrides>>
-  /** Platforms whose calibrated flow stopped matching the app screen on this phone. */
-  brokenFlowPlatforms?: readonly MobileMcpPlatform[]
+  /** Calibrated flows that stopped matching the app screen on this phone. */
+  brokenFlows?: readonly { platform: MobileMcpPlatform; kind: MobileFlowKind }[]
+  /** Newest real job per platform and kind on this phone; what "works" is based on. */
+  lastJobs?: readonly LastPhoneJob[]
   checking: boolean
   onQueueCheck: (deviceId: string) => Promise<void>
   onRefresh: () => Promise<void>
@@ -605,7 +624,8 @@ export function DeviceDetailSheet({
   platformSlots,
   platformAccounts,
   calibrationPlatforms,
-  brokenFlowPlatforms = [],
+  brokenFlows = [],
+  lastJobs = [],
   checking,
   onQueueCheck,
   onRefresh,
@@ -660,10 +680,19 @@ export function DeviceDetailSheet({
     slotsByPlatform.set(slot.platform, list)
   }
 
-  const errorPlatforms = DEVICE_CARD_PLATFORMS.filter(
-    (p) =>
-      doesPlatformNeedCalibration(p, platformStates, platformSlots) || brokenFlowPlatforms.includes(p),
-  )
+  const lastJobOf = (platform: MobileMcpPlatform, moduleKey: string) =>
+    lastJobs.find((job) => job.platform === platform && job.jobKind === MODULE_JOB_KINDS[moduleKey])
+  /** First part of this platform that a recalibration would repair. */
+  const failingModule = (platform: MobileMcpPlatform): string => {
+    if (doesPlatformNeedCalibration(platform, platformStates, platformSlots)) return 'account_switch'
+    const broken = brokenFlows.find((flow) => flow.platform === platform)
+    if (broken) return broken.kind
+    const mod = PLATFORM_CALIBRATION_MODULES[platform].find(({ key }) =>
+      needsCalibration(lastJobOf(platform, key)),
+    )
+    return mod ? moduleValue(platform, mod.key) : ''
+  }
+  const errorPlatforms = DEVICE_CARD_PLATFORMS.filter((p) => failingModule(p) !== '')
 
   const activePlatform =
     device.id in platformOpenByDevice
@@ -676,9 +705,7 @@ export function DeviceDetailSheet({
 
   const getActiveModule = (platform: MobileMcpPlatform): string => {
     const key = `${device.id}:${platform}`
-    if (key in moduleOpenByPlatform) return moduleOpenByPlatform[key]
-    if (doesPlatformNeedCalibration(platform, platformStates, platformSlots)) return 'account_switch'
-    return brokenFlowPlatforms.includes(platform) ? 'read_metrics' : ''
+    return key in moduleOpenByPlatform ? moduleOpenByPlatform[key] : failingModule(platform)
   }
 
   const setActiveModule = (platform: MobileMcpPlatform, next: string) => {
@@ -786,6 +813,20 @@ export function DeviceDetailSheet({
     copyWithToast(promptText, 'Perintah Kalibrasi Agent')
     void onQueueCheck(device.id)
   }
+
+  const renderFlowPanel = (platform: MobileMcpPlatform, kind: MobileFlowKind) => (
+    <DeviceFlowPanel
+      key={`${device.id}:${kind}`}
+      deviceId={device.id}
+      displayName={displayName}
+      platform={platform}
+      platformLabel={DEVICE_PLATFORM_LABELS[platform]}
+      kind={kind}
+      lastJob={kind === 'upload_post' ? lastJobOf(platform, 'upload') : undefined}
+      live={isLive}
+      onChanged={onRefresh}
+    />
+  )
 
   const lastSyncedIso = checkMeta?.accountsCheckedAt ?? device.lastSeenAt
   const syncLabel = formatRelativeSyncedLabel(lastSyncedIso, now)
@@ -1112,8 +1153,10 @@ export function DeviceDetailSheet({
                     platformStates,
                     platformSlots,
                   )
-                  const platformNeedsCalibration =
-                    accountCheckFailed || brokenFlowPlatforms.includes(platform)
+                  const platformNeedsCalibration = failingModule(platform) !== ''
+                  const accountProven =
+                    state?.loginState === 'logged_in' || slots.some((slot) => slot.sessionStatus === 'verified')
+                  const platformProven = accountProven || lastJobs.some((job) => job.platform === platform)
 
                   return (
                     <SmoothAccordionItem key={platform} value={platform}>
@@ -1128,16 +1171,29 @@ export function DeviceDetailSheet({
                             {DEVICE_PLATFORM_LABELS[platform]}
                           </span>
                           <span className="hidden min-w-0 truncate text-xs leading-4 text-muted-foreground sm:inline">
-                            {modules.map((m) => m.label).join(' · ')}
+                            {[
+                              ...modules.map((m) => m.label),
+                              ...(MOBILE_FLOW_TARGETS.some((flow) => flow.platform === platform && flow.kind === 'read_metrics')
+                                ? ['Baca Performa']
+                                : []),
+                            ].join(' · ')}
                           </span>
                         </div>
                         <span
                           className={cn(
                             'shrink-0 text-xs leading-4 font-medium',
-                            platformNeedsCalibration ? 'text-destructive' : 'text-success',
+                            platformNeedsCalibration
+                              ? 'text-destructive'
+                              : platformProven
+                                ? 'text-success'
+                                : 'text-muted-foreground',
                           )}
                         >
-                          {platformNeedsCalibration ? 'Perlu kalibrasi' : 'Calibrated'}
+                          {platformNeedsCalibration
+                            ? 'Perlu kalibrasi'
+                            : platformProven
+                              ? 'Calibrated'
+                              : 'Belum dicoba'}
                         </span>
                       </SmoothAccordionTrigger>
 
@@ -1149,12 +1205,22 @@ export function DeviceDetailSheet({
                           onValueChange={(next) => setActiveModule(platform, next)}
                         >
                           {modules.map((mod) => {
+                            if (moduleValue(platform, mod.key) !== mod.key) {
+                              return renderFlowPanel(platform, 'upload_post')
+                            }
+                            const lastJob = lastJobOf(platform, mod.key)
+                            const provenByJobs = MODULE_JOB_KINDS[mod.key] !== undefined
+                            const status = provenByJobs
+                              ? describePhoneJob(lastJob)
+                              : accountProven
+                                ? ({ label: 'Calibrated', tone: 'success' } as const)
+                                : ({ label: 'Belum dicek', tone: 'muted' } as const)
                             const modHasError =
                               mod.key === 'account_switch' && accountCheckFailed
 
                             const historyEvents: Array<{
                               id: string
-                              kind: 'error' | 'calibrated' | 'verified'
+                              kind: 'error' | 'calibrated' | 'verified' | 'untried'
                               title: string
                               detail: string
                               timestampLabel: string
@@ -1201,7 +1267,29 @@ export function DeviceDetailSheet({
                                   ? formatWibTimestamp(platformOverrides.updatedAt)
                                   : 'Aktif',
                               })
-                            } else if (!modHasError) {
+                            }
+                            if (provenByJobs && lastJob) {
+                              const failed = status.tone === 'destructive' || status.tone === 'warning'
+                              historyEvents.push({
+                                id: `${platform}-${mod.key}-job`,
+                                kind: failed ? 'error' : 'verified',
+                                title: status.label,
+                                detail: failed
+                                  ? (lastJob.message ?? 'Pekerjaan terakhir belum selesai.')
+                                  : `${mod.label} terakhir di HP ini selesai.`,
+                                timestampLabel: formatWibTimestamp(lastJob.at),
+                              })
+                            } else if (status.tone === 'muted' && historyEvents.length === 0) {
+                              historyEvents.push({
+                                id: `${platform}-${mod.key}-untried`,
+                                kind: 'untried',
+                                title: `${status.label} di HP ini`,
+                                detail: provenByJobs
+                                  ? `Hasilnya muncul setelah ${mod.label} pertama dijalankan.`
+                                  : 'Tekan Cek Ulang supaya akun yang aktif di HP ini diperiksa.',
+                                timestampLabel: '',
+                              })
+                            } else if (!provenByJobs && !modHasError && matchedRolePatterns.length === 0) {
                               historyEvents.push({
                                 id: `${platform}-${mod.key}-default`,
                                 kind: 'verified',
@@ -1275,8 +1363,13 @@ export function DeviceDetailSheet({
                                         {mod.stepsHint}
                                       </span>
                                     </div>
-                                    <span className="shrink-0 text-xs leading-4 font-medium text-success">
-                                      Calibrated
+                                    <span
+                                      className={cn(
+                                        'shrink-0 text-xs leading-4 font-medium',
+                                        JOB_TONE_TEXT[status.tone],
+                                      )}
+                                    >
+                                      {status.label}
                                     </span>
                                   </SmoothAccordionTrigger>
                                 )}
@@ -1305,7 +1398,9 @@ export function DeviceDetailSheet({
                                                     ? 'bg-destructive'
                                                     : item.kind === 'verified'
                                                       ? 'bg-success'
-                                                      : 'bg-info',
+                                                      : item.kind === 'untried'
+                                                        ? 'bg-muted-foreground/50'
+                                                        : 'bg-info',
                                               )}
                                             />
                                             {!isLast && (
@@ -1348,17 +1443,9 @@ export function DeviceDetailSheet({
                               </SmoothAccordionItem>
                             )
                           })}
-                          {MOBILE_FLOW_TARGETS.some((flow) => flow.platform === platform) && (
-                            <DeviceFlowPanel
-                              key={device.id}
-                              deviceId={device.id}
-                              displayName={displayName}
-                              platform={platform}
-                              platformLabel={DEVICE_PLATFORM_LABELS[platform]}
-                              live={isLive}
-                              onChanged={onRefresh}
-                            />
-                          )}
+                          {MOBILE_FLOW_TARGETS.filter(
+                            (flow) => flow.platform === platform && flow.kind !== 'upload_post',
+                          ).map((flow) => renderFlowPanel(platform, flow.kind))}
                         </SmoothAccordion>
                       </SmoothAccordionContent>
                     </SmoothAccordionItem>

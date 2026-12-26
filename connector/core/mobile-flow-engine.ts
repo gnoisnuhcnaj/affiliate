@@ -4,12 +4,17 @@ import {
 } from '../protocol/mobile-calibration'
 import {
   findBlockedTapWord,
+  FLOW_KIND_LABELS,
   MIN_CAPTION_MATCH_LENGTH,
   resourceIdName,
-  type ClaimedFlowRun,
+  type ClaimedReadRun,
   type FlowMetrics,
   type FlowStepResult,
   type MobileFlowAction,
+  type MobileFlowKind,
+  type MobileFlowPost,
+  type MobileFlowStep,
+  type MobileFlowUpload,
 } from '../protocol/mobile-flow'
 import {
   canonicalProfileUrl,
@@ -18,6 +23,9 @@ import {
   elementHaystack,
   extractLabeledCount,
   extractResultText,
+  findFirstGalleryVideo,
+  findPublishButton,
+  isCameraGalleryTile,
   isPlatformLoginWall,
   isTappable,
   matchesCompiledMatcher,
@@ -25,6 +33,7 @@ import {
   parseInstalledPackages,
   parseScreenElements,
   POPUP_DISMISS_PATTERNS,
+  resemblesProductName,
   resolvePlatformPackages,
   resolveRolePatterns,
   sanitizeErrorMessage,
@@ -32,6 +41,7 @@ import {
   type CapturedFailureScreenshot,
   type MobileToolInvoker,
   type ScreenElement,
+  type UploadFlowPreparer,
 } from './mobile-platform-uploader'
 
 export interface MobileFlowOutcome {
@@ -46,13 +56,41 @@ export interface MobileFlowOutcome {
   screenshot?: CapturedFailureScreenshot
 }
 
+export type FlowStepListener = (
+  stepId: string,
+  status: 'running' | FlowStepResult['status'],
+  message?: string,
+) => Promise<void>
+
+export interface FlowHooks {
+  signal?: AbortSignal
+  onStep?: FlowStepListener
+}
+
 export type MobileFlowRunner = (
-  run: Pick<ClaimedFlowRun, 'platform' | 'deviceName' | 'deviceSerial' | 'steps' | 'post'>,
-  hooks?: {
-    signal?: AbortSignal
-    onStep?: (stepId: string, status: 'running' | FlowStepResult['status'], message?: string) => Promise<void>
-  },
+  run: Pick<ClaimedReadRun, 'platform' | 'deviceName' | 'deviceSerial' | 'steps' | 'post'>,
+  hooks?: FlowHooks,
 ) => Promise<MobileFlowOutcome>
+
+interface FlowEngineOptions {
+  /** Pause after every action so the screen can settle. */
+  stepDelayMs?: number
+  /** How long a tap or read keeps looking for its element. */
+  findTimeoutMs?: number
+  getCalibration?: () => MobileCalibrationConfig | undefined
+  captureFailureScreenshot?: (serial: string) => Promise<CapturedFailureScreenshot | undefined>
+}
+
+/** Everything one replay needs. Texts and links come from here, never from the steps. */
+interface FlowPlay {
+  kind: MobileFlowKind
+  platform: ClaimedReadRun['platform']
+  deviceName: string
+  deviceSerial: string
+  steps: readonly MobileFlowStep[]
+  post?: MobileFlowPost
+  upload?: Pick<MobileFlowUpload, 'caption' | 'productNames'> & { mediaFileName: string }
+}
 
 /** The screen did not offer what the step describes: this is what recalibration fixes. */
 class FlowStepError extends Error {}
@@ -121,27 +159,28 @@ function normalizeCaption(value: string): string {
   return value.toLowerCase().replace(/\s+/g, ' ').trim()
 }
 
-/** Replays a stored read-only flow on one phone. Never taps a control on the blocked list. */
-export function createMobileFlowRunner(
-  invokeTool: MobileToolInvoker,
-  options?: {
-    /** Pause after every action so the screen can settle. */
-    stepDelayMs?: number
-    /** How long a tap or read keeps looking for its element. */
-    findTimeoutMs?: number
-    getCalibration?: () => MobileCalibrationConfig | undefined
-    captureFailureScreenshot?: (serial: string) => Promise<CapturedFailureScreenshot | undefined>
-  },
-): MobileFlowRunner {
+/** Letters and digits only: apps re-render emoji, hashtags and line breaks in their own way. */
+function captionFingerprint(value: string): string {
+  return value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
+}
+
+/** Replays stored steps on one phone. Never taps a control on the kind's blocked list. */
+function createFlowPlayer(invokeTool: MobileToolInvoker, options?: FlowEngineOptions) {
   const stepDelayMs = options?.stepDelayMs ?? 1200
   const findTimeoutMs = options?.findTimeoutMs ?? 6000
 
-  return async (run, hooks) => {
+  return async (
+    run: FlowPlay,
+    hooks?: FlowHooks,
+  ): Promise<{ outcome: MobileFlowOutcome; publishButton: ScreenElement | null }> => {
     const signal = hooks?.signal
     const calibration = options?.getCalibration?.()
     const serial = run.deviceSerial
     const metrics: FlowMetrics = {}
-    const results: FlowStepResult[] = []
+    /** One entry per step, also when it ran once per product. */
+    const results = new Map<string, FlowStepResult>()
+    const publishTarget = run.steps.flatMap((step) => (step.action.do === 'publish' ? step.action.target : []))
+    let publishButton: ScreenElement | null = null
 
     async function call(tool: string, args: Record<string, unknown>, failure: string): Promise<string> {
       const result = await invokeTool(serial, tool, args, signal)
@@ -191,6 +230,18 @@ export function createMobileFlowRunner(
       }
     }
 
+    /** The first tappable match, together with the screen it was found on. */
+    function findOnScreen(target: readonly string[]) {
+      return find(
+        (elements) => {
+          const element = matchTarget(elements, target, isTappable)
+          return element && { element, elements }
+        },
+        findTimeoutMs,
+        `Tidak menemukan "${target[0]}" di layar`,
+      )
+    }
+
     async function tap(element: ScreenElement): Promise<void> {
       const point =
         element.x !== undefined && element.y !== undefined
@@ -199,17 +250,52 @@ export function createMobileFlowRunner(
       await call('mobile_click_on_screen_at_coordinates', point, 'Layar tidak bisa ditekan')
     }
 
-    function assertTapAllowed(element: ScreenElement): void {
+    async function type(text: string, submit: boolean, failure: string): Promise<void> {
+      await call('mobile_type_keys', { text, submit }, failure)
+    }
+
+    /** Checks the control that is really on screen; its locator may have looked harmless. */
+    function assertTapAllowed(element: ScreenElement, elements: readonly ScreenElement[]): void {
       const blocked = findBlockedTapWord(
+        run.kind,
         element.text,
         element.label,
         resourceIdName(element.identifier),
       )
-      if (blocked) throw new FlowStepError(`Tombol "${blocked}" tidak boleh ditekan saat baca performa`)
+      if (blocked) {
+        throw new FlowStepError(`Tombol "${blocked}" tidak boleh ditekan di alur ${FLOW_KIND_LABELS[run.kind]}`)
+      }
+      if (
+        run.kind === 'upload_post' &&
+        (element === matchTarget(elements, publishTarget, isTappable) ||
+          element === findPublishButton(elements, run.platform, calibration))
+      ) {
+        throw new FlowStepError('Langkah ini menekan tombol Posting, padahal belum waktunya')
+      }
+    }
+
+    /** Publishing with an empty or foreign caption cannot be undone, so look before the button. */
+    function assertCaptionVisible(elements: readonly ScreenElement[], caption: string): void {
+      const expected = captionFingerprint(caption).slice(0, 24)
+      if (expected.length < 3) return
+      const visible = elements.some((element) =>
+        captionFingerprint(`${element.text} ${element.label}`).includes(expected),
+      )
+      if (!visible) throw new FlowStepError('Caption tidak terlihat di layar terakhir')
+    }
+
+    function requireUpload(): NonNullable<FlowPlay['upload']> {
+      if (!run.upload) throw new FlowDeviceError('Langkah ini hanya untuk alur upload')
+      return run.upload
+    }
+
+    function requirePost(): MobileFlowPost {
+      if (!run.post) throw new FlowDeviceError('Langkah ini hanya untuk alur baca performa')
+      return run.post
     }
 
     /** Returns a short human-readable note for the step list, if there is one. */
-    async function perform(action: MobileFlowAction): Promise<string | undefined> {
+    async function perform(action: MobileFlowAction, productName: string): Promise<string | undefined> {
       switch (action.do) {
         case 'open_app': {
           const installed = parseInstalledPackages(
@@ -223,27 +309,23 @@ export function createMobileFlowRunner(
           return undefined
         }
         case 'open_post':
-          await call('mobile_open_url', { url: run.post.linkUpload }, 'Postingan tidak bisa dibuka')
+          await call('mobile_open_url', { url: requirePost().linkUpload }, 'Postingan tidak bisa dibuka')
           return undefined
         case 'open_profile':
           await call(
             'mobile_open_url',
-            { url: canonicalProfileUrl(run.platform, run.post.expectedUsername) },
+            { url: canonicalProfileUrl(run.platform, requirePost().expectedUsername) },
             'Profil tidak bisa dibuka',
           )
           return undefined
         case 'tap': {
-          const element = await find(
-            (elements) => matchTarget(elements, action.target, isTappable),
-            findTimeoutMs,
-            `Tidak menemukan "${action.target[0]}" di layar`,
-          )
-          assertTapAllowed(element)
+          const { element, elements } = await findOnScreen(action.target)
+          assertTapAllowed(element, elements)
           await tap(element)
           return undefined
         }
         case 'tap_post': {
-          const needle = normalizeCaption(run.post.captionSnippet ?? '').slice(0, 24)
+          const needle = normalizeCaption(requirePost().captionSnippet ?? '').slice(0, 24)
           if (needle.length < MIN_CAPTION_MATCH_LENGTH) {
             throw new FlowDeviceError('Caption postingan terlalu pendek untuk dicari')
           }
@@ -294,7 +376,7 @@ export function createMobileFlowRunner(
                     .some((pattern) => pattern.test(elementHaystack(element))),
               ) ?? null)
           if (!popup) return 'Tidak ada popup'
-          assertTapAllowed(popup)
+          assertTapAllowed(popup, elements)
           await tap(popup)
           return 'Popup ditutup'
         }
@@ -321,43 +403,186 @@ export function createMobileFlowRunner(
           metrics[action.metric] = value
           return value.toLocaleString('id-ID')
         }
+        case 'pick_media': {
+          const { mediaFileName } = requireUpload()
+          const byFileName = new RegExp(mediaFileName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i')
+          const video = await find(
+            (elements) =>
+              elements.find((element) => isTappable(element) && byFileName.test(elementHaystack(element))) ??
+              (action.target
+                ? matchTarget(
+                    elements,
+                    action.target,
+                    (element) => isTappable(element) && !isCameraGalleryTile(element),
+                  )
+                : findFirstGalleryVideo(elements, run.platform, [byFileName])),
+            findTimeoutMs,
+            'Video yang baru disalin tidak terlihat di galeri',
+          )
+          await tap(video)
+          return undefined
+        }
+        case 'type_caption': {
+          const { caption } = requireUpload()
+          if (!caption.trim()) return 'Tanpa caption'
+          const { element } = await findOnScreen(action.target)
+          await tap(element)
+          await delay(stepDelayMs, signal)
+          await type(caption, false, 'Caption tidak bisa diketik')
+          return undefined
+        }
+        case 'type_product': {
+          const { element } = await findOnScreen(action.target)
+          await tap(element)
+          await delay(stepDelayMs, signal)
+          await type(productName, true, 'Nama produk tidak bisa diketik')
+          return productName
+        }
+        case 'tap_product': {
+          const { element, elements } = await find(
+            (list) => {
+              // The search box repeats the product name; only a result may be picked.
+              const results = list.filter((item) => !/edittext/i.test(item.type))
+              const wanted = productName.toLowerCase()
+              const title =
+                results.find((item) => `${item.text} ${item.label}`.toLowerCase().includes(wanted)) ??
+                results.find((item) => resemblesProductName(`${item.text} ${item.label}`, productName))
+              if (!title) return null
+              if (!action.target) return isTappable(title) ? { element: title, elements: list } : null
+              const buttons = action.target
+                .map(compileCalibrationMatcher)
+                .map((matcher) =>
+                  results.filter((item) => isTappable(item) && matchesCompiledMatcher(item, matcher)),
+                )
+                .find((matches) => matches.length > 0)
+              if (!buttons) return null
+              const distance = (item: ScreenElement) => Math.abs((item.y ?? 0) - (title.y ?? 0))
+              const [closest] = [...buttons].sort((a, b) => distance(a) - distance(b))
+              return { element: closest, elements: list }
+            },
+            findTimeoutMs,
+            `Produk "${productName}" tidak ditemukan`,
+          )
+          if (action.target) assertTapAllowed(element, elements)
+          await tap(element)
+          return productName
+        }
+        case 'publish': {
+          const { element, elements } = await findOnScreen(action.target)
+          assertCaptionVisible(elements, requireUpload().caption)
+          publishButton = element
+          return 'Tombol Posting siap, tidak ditekan'
+        }
       }
     }
 
     /** Progress is for people watching; losing one update must not fail the run. */
-    const notify: NonNullable<typeof hooks>['onStep'] = async (...update) => {
+    const notify: FlowStepListener = async (...update) => {
       await hooks?.onStep?.(...update).catch(() => {})
     }
 
     let failure: Pick<MobileFlowOutcome, 'failedStepId' | 'stepFault' | 'message' | 'screenshot'> | null =
       null
-    for (const step of run.steps) {
+
+    /** Returns false when the flow has to stop here. */
+    async function play(step: MobileFlowStep, productName: string): Promise<boolean> {
+      const settle = async (status: FlowStepResult['status'], message?: string) => {
+        results.set(step.id, { id: step.id, status, ...(message ? { message } : {}) })
+        await notify(step.id, status, message)
+      }
       try {
         signal?.throwIfAborted()
-        await notify(step.id, 'running')
-        const message = await perform(step.action)
+        await notify(step.id, 'running', productName || undefined)
+        const message = await perform(step.action, productName)
         if (stepDelayMs > 0) await delay(stepDelayMs, signal)
-        results.push({ id: step.id, status: 'ok', ...(message ? { message } : {}) })
-        await notify(step.id, 'ok', message)
+        await settle('ok', message)
+        return true
       } catch (error) {
         const stepFault = error instanceof FlowStepError
         const message = sanitizeErrorMessage(error, 'Langkah ini gagal dijalankan').slice(0, 280)
         if (stepFault && step.optional) {
-          results.push({ id: step.id, status: 'skipped', message })
-          await notify(step.id, 'skipped', message)
-          continue
+          await settle('skipped', message)
+          return true
         }
-        results.push({ id: step.id, status: 'failed', message })
-        await notify(step.id, 'failed', message)
+        await settle('failed', message)
         const screenshot = stepFault
           ? await options?.captureFailureScreenshot?.(serial).catch(() => undefined)
           : undefined
         failure = { failedStepId: step.id, stepFault, message, ...(screenshot ? { screenshot } : {}) }
-        break
+        return false
       }
     }
-    await invokeTool(serial, 'mobile_press_button', { button: 'HOME' }).catch(() => {})
 
-    return { ok: failure === null, steps: results, metrics, stepFault: false, ...(failure ?? {}) }
+    const productNames = run.upload?.productNames.map((name) => name.trim()).filter(Boolean) ?? []
+    const repeated = run.steps.filter((step) => step.each)
+    playing: for (const step of run.steps) {
+      if (!step.each) {
+        if (!(await play(step, ''))) break
+        continue
+      }
+      // The whole neighbouring group runs once per product, started by its first step.
+      if (step !== repeated[0]) continue
+      for (const productName of productNames) {
+        for (const productStep of repeated) {
+          if (!(await play(productStep, productName))) break playing
+        }
+      }
+    }
+
+    // `failure` is only assigned inside `play`, which control-flow analysis cannot see.
+    const failed = failure as Pick<MobileFlowOutcome, 'failedStepId' | 'stepFault' | 'message' | 'screenshot'> | null
+    return {
+      outcome: {
+        ok: failed === null,
+        steps: [...results.values()],
+        metrics,
+        stepFault: false,
+        ...(failed ?? {}),
+      },
+      publishButton,
+    }
+  }
+}
+
+/** Reads the numbers of one published post and leaves the phone on its home screen. */
+export function createMobileFlowRunner(
+  invokeTool: MobileToolInvoker,
+  options?: FlowEngineOptions,
+): MobileFlowRunner {
+  const play = createFlowPlayer(invokeTool, options)
+  return async (run, hooks) => {
+    const { outcome } = await play({ ...run, kind: 'read_metrics' }, hooks)
+    await invokeTool(run.deviceSerial, 'mobile_press_button', { button: 'HOME' }).catch(() => {})
+    return outcome
+  }
+}
+
+/**
+ * Fills the composer with a stored upload flow and stops in front of the publish button.
+ * The upload driver owns everything around it: the right account, and pressing the button.
+ */
+export function createUploadFlowPreparer(
+  invokeTool: MobileToolInvoker,
+  options?: FlowEngineOptions,
+): UploadFlowPreparer {
+  const play = createFlowPlayer(invokeTool, options)
+  return async (job, mediaFileName, session, signal) => {
+    const { outcome, publishButton } = await play(
+      {
+        kind: 'upload_post',
+        platform: job.platform,
+        deviceName: job.deviceName,
+        deviceSerial: job.deviceSerial,
+        steps: session.steps,
+        upload: { caption: job.caption, productNames: job.productNames, mediaFileName },
+      },
+      { signal, onStep: session.onStep },
+    )
+    const target = session.steps.flatMap((step) => (step.action.do === 'publish' ? step.action.target : []))
+    return {
+      outcome,
+      publishButton,
+      findPublishButton: (elements) => matchTarget(elements, target, isTappable),
+    }
   }
 }

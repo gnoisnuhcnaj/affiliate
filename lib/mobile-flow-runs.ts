@@ -1,13 +1,17 @@
 import 'server-only'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { and, asc, eq, gte, inArray, isNull, lt } from 'drizzle-orm'
+import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, ne, or } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
 import { mobileFlowRuns, mobileFlows, unggahans, workspaceBridges, workspaceDevices } from '@/db/schema'
 import {
   canFlowReachPost,
+  type ActiveUploadFlow,
   type ClaimedFlowRun,
+  type CompleteFlowPreparationInput,
   type CompleteFlowRunInput,
+  type DueFlowWork,
+  type MobileFlowKind,
   type ReportFlowStepInput,
 } from '@/connector/protocol/mobile-flow'
 import { recordSnapshot } from './api-unggahan-metrics'
@@ -15,8 +19,10 @@ import { decodeFailureScreenshot, privateMobileScreenshotObjectKey } from './mob
 import {
   applyStepUpdate,
   findUpcomingUploads,
+  LEARNING_IDLE_MS,
   listPhonePosts,
   listPhonesInCalibration,
+  listPhoneUploads,
   RUN_SILENT_MS,
   waitingSteps,
   type PhonePost,
@@ -31,6 +37,8 @@ const DAY_MS = 24 * HOUR_MS
 const TEST_MAX_WAIT_MS = 30 * 60_000
 /** One miss can be a slow phone or a post that was taken down; repeated misses are the screen. */
 export const BROKEN_AFTER_FAILURES = 3
+/** Every miss makes an upload fall back to the built-in steps, so it is flagged sooner. */
+export const UPLOAD_BROKEN_AFTER_FAILURES = 2
 const READ_MAX_AGE_MS = 30 * DAY_MS
 const READ_FRESH_AGE_MS = 7 * DAY_MS
 const READ_FRESH_EVERY_MS = 6 * HOUR_MS
@@ -39,8 +47,14 @@ const READ_RETRY_MS = 3 * HOUR_MS
 const REFRESH_RETRY_MS = 60_000
 
 type RunRow = typeof mobileFlowRuns.$inferSelect
+type FlowPlatform = ClaimedFlowRun['platform']
 
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex')
+
+function newClaimToken(): { claimToken: string; claimTokenHash: string } {
+  const claimToken = randomBytes(32).toString('base64url')
+  return { claimToken, claimTokenHash: hashToken(claimToken) }
+}
 
 async function requireLiveBridge(db: DbConnection, scope: VerifiedBridgeScope): Promise<void> {
   const [bridge] = await db
@@ -89,14 +103,134 @@ async function closeSilentRuns(db: DbConnection, deviceIds: readonly string[], n
   await db.delete(mobileFlowRuns).where(and(silent, eq(mobileFlowRuns.mode, 'live')))
 }
 
+/** Example videos: which ones to copy for a lesson that waits, which ones to take off again. */
+async function claimExampleVideos(
+  db: DbConnection,
+  devices: readonly { id: string; serial: string }[],
+  now: number,
+): Promise<Pick<DueFlowWork, 'preparations' | 'cleanups'>> {
+  const nowIso = new Date(now).toISOString()
+  const idleSince = new Date(now - LEARNING_IDLE_MS).toISOString()
+  const serialOf = new Map(devices.map((device) => [device.id, device.serial]))
+  const lessons = and(inArray(mobileFlowRuns.deviceId, [...serialOf.keys()]), eq(mobileFlowRuns.mode, 'learn'))
+
+  const finished = await db
+    .update(mobileFlowRuns)
+    .set({ mediaReadyAt: null })
+    .where(
+      and(
+        lessons,
+        isNotNull(mobileFlowRuns.mediaReadyAt),
+        or(ne(mobileFlowRuns.status, 'running'), lt(mobileFlowRuns.updatedAt, idleSince)),
+      ),
+    )
+    .returning()
+  const waiting = await db
+    .select({ id: mobileFlowRuns.id, deviceId: mobileFlowRuns.deviceId })
+    .from(mobileFlowRuns)
+    .where(
+      and(
+        lessons,
+        eq(mobileFlowRuns.kind, 'upload_post'),
+        eq(mobileFlowRuns.status, 'running'),
+        isNotNull(mobileFlowRuns.contentId),
+        isNull(mobileFlowRuns.mediaReadyAt),
+        gte(mobileFlowRuns.updatedAt, idleSince),
+        // A connector that restarted halfway never reported back; let it try again.
+        or(
+          isNull(mobileFlowRuns.claimTokenHash),
+          lt(mobileFlowRuns.updatedAt, new Date(now - RUN_SILENT_MS).toISOString()),
+        ),
+      ),
+    )
+  const preparations: DueFlowWork['preparations'] = []
+  for (const run of waiting) {
+    const { claimToken, claimTokenHash } = newClaimToken()
+    await db
+      .update(mobileFlowRuns)
+      .set({ claimTokenHash, updatedAt: nowIso })
+      .where(eq(mobileFlowRuns.id, run.id))
+    preparations.push({ runId: run.id, deviceSerial: serialOf.get(run.deviceId) ?? '', claimToken })
+  }
+  return {
+    preparations,
+    cleanups: finished.map((run) => ({ runId: run.id, deviceSerial: serialOf.get(run.deviceId) ?? '' })),
+  }
+}
+
+/** Books whether the example video reached the phone, so the agent knows when to begin. */
+export async function completeFlowPreparation(
+  db: DbConnection,
+  scope: VerifiedBridgeScope,
+  input: CompleteFlowPreparationInput,
+  now = Date.now(),
+): Promise<void> {
+  await db.transaction(async (transaction) => {
+    const tx = transaction as DbConnection
+    const run = await requireClaimedRun(tx, scope, input, ['learn'])
+    const at = new Date(now).toISOString()
+    await tx
+      .update(mobileFlowRuns)
+      .set({
+        claimTokenHash: null,
+        updatedAt: at,
+        ...(input.ok
+          ? { mediaReadyAt: at }
+          : { status: 'failed', message: input.message ?? 'Video contoh gagal disalin ke HP', finishedAt: at }),
+      })
+      .where(eq(mobileFlowRuns.id, run.id))
+  })
+}
+
+/** The live upload flow of a phone, opened as a run so its outcome can be booked. */
+export async function openUploadFlowRun(
+  db: DbConnection,
+  target: { workspaceId: string; deviceId: string; platform: string; contentId: string; accountId: string },
+  now = Date.now(),
+): Promise<ActiveUploadFlow | null> {
+  const [flow] = await db
+    .select()
+    .from(mobileFlows)
+    .where(
+      and(
+        eq(mobileFlows.workspaceId, target.workspaceId),
+        eq(mobileFlows.deviceId, target.deviceId),
+        eq(mobileFlows.platform, target.platform),
+        eq(mobileFlows.kind, 'upload_post'),
+        eq(mobileFlows.status, 'active'),
+        isNull(mobileFlows.brokenAt),
+      ),
+    )
+    .limit(1)
+  if (!flow) return null
+  const { claimToken, claimTokenHash } = newClaimToken()
+  const runId = nanoid()
+  const nowIso = new Date(now).toISOString()
+  await db.insert(mobileFlowRuns).values({
+    ...target,
+    id: runId,
+    kind: 'upload_post',
+    flowId: flow.id,
+    mode: 'live',
+    status: 'running',
+    steps: waitingSteps(flow.steps),
+    claimTokenHash,
+    actor: 'jadwal',
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  })
+  return { runId, claimToken, steps: flow.steps }
+}
+
 /** Hands idle phones their next flow: a waiting test first, otherwise one scheduled reading. */
 export async function pollDueFlowRuns(
   db: DbConnection,
   scope: VerifiedBridgeScope,
   idleSerials: readonly string[],
   now = Date.now(),
-): Promise<ClaimedFlowRun[]> {
-  if (idleSerials.length === 0) return []
+): Promise<DueFlowWork> {
+  const nothing: DueFlowWork = { runs: [], preparations: [], cleanups: [] }
+  if (idleSerials.length === 0) return nothing
   await requireLiveBridge(db, scope)
   const devices = (
     await db
@@ -116,14 +250,15 @@ export async function pollDueFlowRuns(
       device.screenLocked !== true &&
       (device.batteryPercent === null || device.batteryPercent >= 20),
   )
-  if (devices.length === 0) return []
+  if (devices.length === 0) return nothing
   await closeSilentRuns(db, devices.map((device) => device.id), now)
 
   const upcoming = await findUpcomingUploads(db, devices.map((device) => device.id), now)
   const free = devices.filter((device) => !upcoming.has(device.id))
-  if (free.length === 0) return []
+  if (free.length === 0) return nothing
   const freeIds = free.map((device) => device.id)
   const learning = await listPhonesInCalibration(db, freeIds, now)
+  const examples = await claimExampleVideos(db, free, now)
 
   const [tests, activeFlows] = await Promise.all([
     db
@@ -147,6 +282,7 @@ export async function pollDueFlowRuns(
         and(
           eq(mobileFlows.workspaceId, scope.workspaceId),
           inArray(mobileFlows.deviceId, freeIds),
+          eq(mobileFlows.kind, 'read_metrics'),
           eq(mobileFlows.status, 'active'),
           isNull(mobileFlows.brokenAt),
         ),
@@ -154,11 +290,15 @@ export async function pollDueFlowRuns(
   ])
 
   const postsByPlatform = new Map<string, PhonePost[]>()
-  const platforms = new Set([...tests.map(({ flow }) => flow.platform), ...activeFlows.map((flow) => flow.platform)])
+  const platforms = new Set(
+    [...tests.map(({ flow }) => flow), ...activeFlows]
+      .filter((flow) => flow.kind === 'read_metrics')
+      .map((flow) => flow.platform),
+  )
   for (const platform of platforms) {
     postsByPlatform.set(
       platform,
-      await listPhonePosts(db, scope.workspaceId, freeIds, platform as ClaimedFlowRun['platform']),
+      await listPhonePosts(db, scope.workspaceId, freeIds, platform as FlowPlatform),
     )
   }
 
@@ -166,37 +306,26 @@ export async function pollDueFlowRuns(
   const nowIso = new Date(now).toISOString()
   for (const device of free) {
     const waiting = tests.find(({ run }) => run.deviceId === device.id)
-    const claimToken = randomBytes(32).toString('base64url')
+    const { claimToken, claimTokenHash } = newClaimToken()
     const base = { deviceName: device.name, deviceSerial: device.serial, claimToken }
     if (waiting) {
       const { run, flow } = waiting
-      const entry = postsByPlatform
-        .get(flow.platform)
-        ?.find((candidate) => candidate.post.unggahanId === run.unggahanId)
+      const task = await describeTest(db, run, flow, postsByPlatform.get(flow.platform) ?? [])
       const [won] = await db
         .update(mobileFlowRuns)
         .set(
-          entry
-            ? { status: 'running', claimTokenHash: hashToken(claimToken), updatedAt: nowIso }
+          task
+            ? { status: 'running', claimTokenHash, updatedAt: nowIso }
             : {
                 status: 'failed',
-                message: 'Postingan contoh sudah tidak tersedia. Coba uji lagi.',
+                message: 'Contoh untuk uji ini sudah tidak tersedia. Coba uji lagi.',
                 finishedAt: nowIso,
                 updatedAt: nowIso,
               },
         )
         .where(and(eq(mobileFlowRuns.id, run.id), eq(mobileFlowRuns.status, 'queued')))
         .returning()
-      if (!won || !entry) continue
-      claimed.push({
-        ...base,
-        runId: run.id,
-        mode: 'test',
-        platform: flow.platform as ClaimedFlowRun['platform'],
-        kind: flow.kind as ClaimedFlowRun['kind'],
-        steps: flow.steps,
-        post: entry.post,
-      })
+      if (won && task) claimed.push({ ...base, ...task, runId: run.id, mode: 'test' })
       continue
     }
 
@@ -227,7 +356,7 @@ export async function pollDueFlowRuns(
         status: 'running',
         steps: waitingSteps(due.flow.steps),
         unggahanId: due.entry.post.unggahanId,
-        claimTokenHash: hashToken(claimToken),
+        claimTokenHash,
         actor: 'jadwal',
         createdAt: nowIso,
         updatedAt: nowIso,
@@ -242,19 +371,37 @@ export async function pollDueFlowRuns(
       ...base,
       runId,
       mode: 'live',
-      platform: due.flow.platform as ClaimedFlowRun['platform'],
-      kind: due.flow.kind as ClaimedFlowRun['kind'],
+      platform: due.flow.platform as FlowPlatform,
+      kind: 'read_metrics',
       steps: due.flow.steps,
       post: due.entry.post,
     })
   }
-  return claimed
+  return { runs: claimed, ...examples }
+}
+
+/** What a queued test has to do, or null when its sample disappeared in the meantime. */
+async function describeTest(
+  db: DbConnection,
+  run: RunRow,
+  flow: typeof mobileFlows.$inferSelect,
+  posts: readonly PhonePost[],
+) {
+  const platform = flow.platform as FlowPlatform
+  if ((flow.kind as MobileFlowKind) === 'upload_post') {
+    const uploads = await listPhoneUploads(db, run.workspaceId, run.deviceId, platform)
+    const upload = uploads.find((candidate) => candidate.contentId === run.contentId)
+    return upload ? { kind: 'upload_post' as const, platform, steps: flow.steps, upload } : null
+  }
+  const entry = posts.find((candidate) => candidate.post.unggahanId === run.unggahanId)
+  return entry ? { kind: 'read_metrics' as const, platform, steps: flow.steps, post: entry.post } : null
 }
 
 async function requireClaimedRun(
   tx: DbConnection,
   scope: VerifiedBridgeScope,
   claim: { runId: string; deviceSerial: string; claimToken: string },
+  modes: readonly string[] = ['test', 'live'],
 ): Promise<RunRow> {
   await requireLiveBridge(tx, scope)
   const [run] = await tx
@@ -275,6 +422,7 @@ async function requireClaimedRun(
   if (
     !run ||
     run.status !== 'running' ||
+    !modes.includes(run.mode) ||
     device?.serial !== claim.deviceSerial ||
     expected.length !== given.length ||
     !timingSafeEqual(expected, given)
@@ -318,7 +466,7 @@ async function storeFailureScreenshot(
     storeScreenshot?: (key: string, bytes: Uint8Array, contentType: string) => Promise<void>
   },
 ): Promise<string | null> {
-  if (input.ok || !input.failureScreenshotBase64) return null
+  if (!input.failureScreenshotBase64) return null
   if (!(storage?.storageReady ?? objectStorageConfigured)()) return null
   try {
     const decoded = decodeFailureScreenshot(input.failureScreenshotBase64)
@@ -345,7 +493,7 @@ async function failsAcrossPosts(tx: DbConnection, flow: typeof mobileFlows.$infe
           eq(mobileFlowRuns.status, 'failed'),
         ),
       ),
-    listPhonePosts(tx, flow.workspaceId, [flow.deviceId], flow.platform as ClaimedFlowRun['platform']),
+    listPhonePosts(tx, flow.workspaceId, [flow.deviceId], flow.platform as FlowPlatform),
   ])
   const readable = posts.filter(
     (entry) => now - Date.parse(entry.uploadedAt) <= READ_MAX_AGE_MS && canFlowReachPost(flow.steps, entry.post),
@@ -370,8 +518,9 @@ export async function completeFlowRun(
     const run = await requireClaimedRun(tx, scope, input)
     const at = new Date(now).toISOString()
     const metrics = input.metrics ?? {}
-    const passed = input.ok && Object.keys(metrics).length > 0
-    const message = input.message ?? (passed ? null : 'Tidak ada angka yang terbaca')
+    const uploading = run.kind === 'upload_post'
+    const passed = input.ok && (uploading || Object.keys(metrics).length > 0)
+    const message = input.message ?? (passed ? null : uploading ? 'Uji berhenti' : 'Tidak ada angka yang terbaca')
     const steps = input.steps.reduce(
       (current, result) =>
         current.some((step) => step.id === result.id) ? applyStepUpdate(current, { ...result, at }) : current,
@@ -428,7 +577,9 @@ export async function completeFlowRun(
       const failStreak = flow.failStreak + 1
       const broken =
         run.mode === 'test' ||
-        (failStreak >= BROKEN_AFTER_FAILURES && (await failsAcrossPosts(tx, flow, now)))
+        (uploading
+          ? failStreak >= UPLOAD_BROKEN_AFTER_FAILURES
+          : failStreak >= BROKEN_AFTER_FAILURES && (await failsAcrossPosts(tx, flow, now)))
       await tx
         .update(mobileFlows)
         .set({
