@@ -491,6 +491,52 @@ describe('multi-HP parallel & per-HP serial execution scheduler', () => {
     ).toBe(true)
   })
 
+  it('uploads a job whose generated ID starts with a dash, like one in 64 does', async () => {
+    const db = await createTestDb()
+    const env = await seedMultiPhoneWorkspace(db)
+    const stagingRoot = await mkdtemp(path.join(tmpdir(), 'livou-sched-dash-'))
+    tempDirs.push(stagingRoot)
+    const job = await env.scheduleMobileContent({
+      contentId: 'c-dash',
+      contentCode: '030-S',
+      mediaKey: 'contents/030-S/photo.jpg',
+      username: 'sliceoflivou',
+      platform: 'tiktok',
+      caption: 'ID berawalan tanda hubung',
+      scheduledAtIso: '2099-12-05T10:00:00+07:00',
+    })
+    const stageId = '-XUMK10nMs9ruMJ3fX1da'
+    await db.update(autoScheduleStages).set({ id: stageId }).where(eq(autoScheduleStages.id, job.stageId))
+
+    const nowMs = Date.parse('2099-12-05T10:05:00+07:00')
+    const media = new Map([
+      ['contents/030-S/photo.jpg', { bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), contentType: 'image/jpeg' }],
+    ])
+    const routedFetch = createRoutedFetch(db, media, () => nowMs)
+    const fakeAdb = createFakeAdb()
+    const origin = 'https://affiliate.livougroup.com'
+    const scheduler = createMultiDeviceUploadScheduler({
+      jobsClient: createMobileUploadJobsClient({ origin, credential: env.token, fetch: routedFetch }),
+      mediaStager: createMobileMediaStager({ origin, credential: env.token, stagingRoot, runAdb: fakeAdb.runAdb, fetch: routedFetch }),
+      renewIntervalMs: 0,
+      listDevices: async () => [{ id: env.serialA, name: 'HP Kantor A', state: 'online' }],
+      uploadDriver: async (claimed) => ({
+        outcome: 'published',
+        publishedUrl: canonicalProfileUrl(claimed.platform, claimed.expectedUsername),
+        publishedAt: new Date(nowMs).toISOString(),
+      }),
+    })
+    await scheduler.runTick()
+    await scheduler.waitForIdle()
+
+    const [stage] = await db.select().from(autoScheduleStages).where(eq(autoScheduleStages.id, stageId))
+    expect(stage).toMatchObject({ status: 'completed', failureCode: null })
+    // Always an absolute path, so the dash can never be read as an option.
+    const folders = fakeAdb.commands.filter((cmd) => cmd.some((part) => part.includes(stageId)))
+    expect(folders.length).toBeGreaterThan(0)
+    expect(folders.flat().filter((part) => part.startsWith(stageId))).toEqual([])
+  })
+
   it('marks pre-publish media staging failures as failed, logs attempt, and frees the phone', async () => {
     const db = await createTestDb()
     const env = await seedMultiPhoneWorkspace(db)

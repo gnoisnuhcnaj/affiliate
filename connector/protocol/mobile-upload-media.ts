@@ -10,9 +10,13 @@ export type AllowedMediaExtension = (typeof ALLOWED_MEDIA_EXTENSIONS)[number]
 
 const DEVICE_FILE_NAME_PATTERN = /^[0-9]{2}_item\.(jpg|jpeg|png|webp|mp4|webm|mov)$/
 
-/** Validate a job folder name so it is safe on both Windows filesystems and Android shell paths. */
+/**
+ * Validate a job folder name so it is safe on both Windows filesystems and Android shell paths.
+ * One in 64 generated IDs starts with "-". That is fine here: the name only ever ends an absolute
+ * path, so no command can read it as an option.
+ */
 export function safeJobFolderSegment(jobId: string): string {
-  if (!JOB_ID_PATTERN.test(jobId) || jobId.startsWith('-')) {
+  if (!JOB_ID_PATTERN.test(jobId)) {
     throw new Error('Invalid mobile upload job id')
   }
   return jobId
