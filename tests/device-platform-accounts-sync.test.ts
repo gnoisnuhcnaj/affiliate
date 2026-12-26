@@ -497,6 +497,7 @@ describe('ADR-0087: Per-platform device account bindings & hybrid account health
       }),
     }
 
+    const statuses: string[] = []
     const scheduler = createMultiDeviceUploadScheduler({
       jobsClient,
       mediaStager: {
@@ -507,11 +508,15 @@ describe('ADR-0087: Per-platform device account bindings & hybrid account health
       uploadDriver: vi.fn(),
       accountChecker: checker,
       accountCheckIntervalMs: 0,
+      onStatusChange: (status) => statuses.push(status),
     })
 
     await scheduler.runTick()
     await scheduler.waitForIdle()
     expect(completedPayloads).toHaveLength(1)
+    // A check is not an upload, and whoever sits at the PC should not think a post is going out.
+    expect(statuses).toContain('Auto upload aktif · 1 HP sedang dicek (1 HP online)')
+    expect(statuses.join()).not.toContain('mengunggah')
   })
 
   it('resolves combined physical + session health cleanly across all states', () => {

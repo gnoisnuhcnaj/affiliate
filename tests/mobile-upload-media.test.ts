@@ -477,7 +477,7 @@ describe('Windows Connector mobile media staging and ADB push pipeline', () => {
       stager.stageJobMediaToDevice({ jobId: '../escape', queueId, expectedSerial: 'ANDROID-SERIAL-A' }),
     ).rejects.toThrow(/Invalid mobile upload job id/i)
     await expect(
-      stager.stageJobMediaToDevice({ jobId: '-flag', queueId, expectedSerial: 'ANDROID-SERIAL-A' }),
+      stager.stageJobMediaToDevice({ jobId: 'job id; rm', queueId, expectedSerial: 'ANDROID-SERIAL-A' }),
     ).rejects.toThrow(/Invalid mobile upload job id/i)
     await expect(
       stager.stageJobMediaToDevice({ jobId: 'job_wrong_phone', queueId, expectedSerial: 'OTHER-SERIAL' }),
