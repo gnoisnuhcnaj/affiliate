@@ -8,7 +8,7 @@ import {
   createMultiDeviceUploadScheduler,
 } from '@/connector/core/mobile-upload-scheduler'
 import type { StagedJobMedia } from '@/connector/core/mobile-media-transfer'
-import type { MobileFlowStep } from '@/connector/protocol/mobile-flow'
+import { canFlowUpload, MOBILE_FLOW_TARGETS, mobileFlowStepsSchemas, type MobileFlowStep } from '@/connector/protocol/mobile-flow'
 import type { ClaimedMobileUploadJob } from '@/connector/protocol/mobile-upload-jobs'
 import type { DbConnection } from '@/db'
 import {
@@ -34,6 +34,7 @@ import {
   reportLearningStep,
   saveCalibratedFlow,
   startFlowCalibration,
+  suggestedSteps,
   type FlowScope,
 } from '@/lib/mobile-flows'
 import { handleMobileUploadMediaRequest } from '@/lib/mobile-upload-media'
@@ -296,6 +297,56 @@ describe('a rehearsal', () => {
       expect(await driver(JOB, STAGED(kind))).toMatchObject({ outcome: 'published' })
       expect(phone.tapped).toContain(PUBLISH)
     }
+  })
+})
+
+describe('platforms without a cart', () => {
+  it('start from steps that already follow the rules, and only Shopee has to attach products', () => {
+    for (const { platform, kind } of MOBILE_FLOW_TARGETS) {
+      const steps = suggestedSteps({ platform, kind })
+      expect(mobileFlowStepsSchemas[kind].safeParse(steps).error?.issues ?? []).toEqual([])
+      if (kind === 'upload_post') expect(canFlowUpload(platform, steps)).toBe(true)
+    }
+    expect(canFlowUpload('shopee', suggestedSteps({ platform: 'tiktok', kind: 'upload_post' }))).toBe(false)
+  })
+
+  it('publish with taught steps on Instagram and never claim a cart that does not exist', async () => {
+    const IG = 'com.instagram.android:id'
+    const phone = createFakePhone({
+      packages: ['com.instagram.android'],
+      screens: {
+        app: [{ text: 'Rekam momen', at: [540, 900] }],
+        gallery: [{ id: `${IG}/gallery_grid_item_thumbnail`, label: 'Video 1', at: [540, 900] }],
+        composer: [{ text: '', id: `${IG}/caption_input_text_view`, type: 'EditText', at: [540, 300] }, { text: 'Bagikan', id: `${IG}/share_button`, at: [540, 2200] }],
+        filled: [{ text: CAPTION, id: `${IG}/caption_input_text_view`, type: 'EditText', at: [540, 300] }, { text: 'Bagikan', id: `${IG}/share_button`, at: [540, 2200] }],
+        feed: [{ id: `${IG}/feed_tab`, label: 'Beranda' }, { text: 'Reel berhasil dibagikan' }],
+      },
+      routes: {
+        launch: 'app', 'tap:Rekam momen': 'gallery', [`tap:${IG}/gallery_grid_item_thumbnail`]: 'composer',
+        [`type:${CAPTION}`]: 'filled', [`tap:${IG}/share_button`]: 'feed',
+      },
+    })
+    const driver = createDefaultMobileMcpUploadDriver(phone.invoke, {
+      stepDelayMs: 0,
+      captureFailureScreenshot: async () => undefined,
+      prepareUploadWithFlow: createUploadFlowPreparer(phone.invoke, { stepDelayMs: 0, findTimeoutMs: 0 }),
+    })
+    const result = await driver(
+      { platform: 'instagram', deviceSerial: 'SERIALA', deviceName: 'HP A', expectedUsername: 'sliceoflivou', caption: CAPTION, productNames: ['Lip Tint Velvet'] } as unknown as ClaimedMobileUploadJob,
+      { items: [{ index: 0, objectKey: 'x', kind: 'video', fileName: 'x.mp4', localPath: '', remotePath: '', bytes: 1, sha256: '' }] } as unknown as StagedJobMedia,
+      undefined,
+      {
+        steps: [
+          { id: 'mulai', title: 'Buka kamera', action: { do: 'tap', target: ['exact:Rekam momen'] } },
+          { id: 'video', title: 'Pilih video', action: { do: 'pick_media' } },
+          { id: 'caption', title: 'Isi caption', action: { do: 'type_caption', target: [`${IG}/caption_input_text_view`] } },
+          { id: 'bagikan', title: 'Siap', action: { do: 'publish', target: [`${IG}/share_button`] } },
+        ],
+      },
+    )
+    expect(result).toMatchObject({ outcome: 'published' })
+    expect(result).not.toHaveProperty('cartAttached')
+    expect(phone.tapped.filter((item) => item === `${IG}/share_button`)).toHaveLength(1)
   })
 })
 

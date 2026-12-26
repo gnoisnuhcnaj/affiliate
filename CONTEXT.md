@@ -232,8 +232,12 @@ _Avoid_: mengasumsikan sesi aplikasi sehat ketika sudah terdeteksi logout/app ko
 Tampilan kedua di Uploaded: satu baris per Content, satu kolom per platform. **Biasanya** adalah nilai tengah postingan lain dari akun dan platform yang sama di umur yang sama (hari ke-1, 3, 7, atau 30); tanda ↑ dan ↓ hanya untuk yang jauh dari biasanya (ADR-0099).
 _Avoid_: membandingkan views postingan beda umur, rata-rata (yang dipakai median)
 
+**Siapkan HP**:
+Panduan enam langkah dari PC kosong sampai HP siap dipakai (ADR-0100). Setiap langkah dicek dari laporan PC dan HP, bukan dicentang user. **Uji gerak** berarti PC benar-benar membuka aplikasi di HP dan membaca layarnya.
+_Avoid_: pairing, ADB, Mobile MCP (istilah teknis, tidak untuk user), onboarding (itu undangan anggota tim)
+
 **Alur HP**:
-Urutan langkah yang diajarkan agent di satu HP untuk satu platform, disimpan sebagai versi, lalu dijalankan Connector sendiri tanpa agent (ADR-0097). Jenisnya **Upload Konten** (ADR-0098) dan **Baca Performa**, keduanya baru untuk Shopee. Versi baru harus lolos **Uji** di HP yang sama dan diaktifkan manusia lewat *Pakai versi ini*; hanya satu versi yang dipakai per HP dan platform.
+Urutan langkah yang diajarkan agent di satu HP untuk satu platform, disimpan sebagai versi, lalu dijalankan Connector sendiri tanpa agent (ADR-0097). Jenisnya **Upload Konten** untuk keempat platform HP (ADR-0098) dan **Baca Performa** untuk Shopee. Versi baru harus lolos **Uji** di HP yang sama dan diaktifkan manusia lewat *Pakai versi ini*; hanya satu versi yang dipakai per HP dan platform.
 Alur Upload berhenti di depan tombol Posting; yang menekannya selalu Connector, dan bila alurnya tidak cocok upload dilanjutkan dengan **langkah bawaan**.
 _Avoid_: script HP (agent tidak mengirim kode), langkah bawaan (itu kode upload di Connector), selector (itu kamus tombol ADR-0089)
 

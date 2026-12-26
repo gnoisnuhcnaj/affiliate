@@ -10,7 +10,7 @@ import { hasPagePermission } from '@/lib/pages'
 
 export const dynamic = 'force-dynamic'
 
-export default async function AccountsPage() {
+export default async function AccountsPage({ searchParams }: { searchParams: Promise<{ tab?: string | string[] }> }) {
   const member = await requirePageAccessMember('/accounts')
   const canSeePii = hasPagePermission(member, '/accounts', 'manage')
 
@@ -44,6 +44,7 @@ export default async function AccountsPage() {
       <AccountRegistryPanel
         initialAccounts={initialAccounts}
         initialCrossPostPrefs={initialCrossPostPrefs}
+        initialTab={(await searchParams).tab === 'devices' ? 'devices' : undefined}
       />
     </div>
   )

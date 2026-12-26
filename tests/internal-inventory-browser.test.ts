@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { DbConnection } from '@/db'
-const mock = vi.hoisted(() => ({ session: vi.fn(), transaction: vi.fn(), permission: vi.fn(), create: vi.fn(), revoke: vi.fn(), select: vi.fn(), budget: vi.fn(), founder: vi.fn() }))
+const mock = vi.hoisted(() => ({ session: vi.fn(), transaction: vi.fn(), permission: vi.fn(), create: vi.fn(), approve: vi.fn(), revoke: vi.fn(), select: vi.fn(), budget: vi.fn(), founder: vi.fn() }))
 vi.mock('@/lib/workspaces/session', () => ({ resolveWorkspaceSession: mock.session }))
 vi.mock('@/lib/workspaces/transaction', () => ({ withWorkspaceTransaction: mock.transaction }))
 vi.mock('@/lib/workspaces/access', () => ({ requireWorkspacePermission: mock.permission }))
-vi.mock('@/lib/workspaces/bridge-credentials', () => ({ createWorkspaceBridge: mock.create, revokeWorkspaceBridge: mock.revoke }))
+vi.mock('@/lib/workspaces/bridge-credentials', () => ({ createWorkspaceBridge: mock.create, approveWorkspaceBridgeLink: mock.approve, revokeWorkspaceBridge: mock.revoke }))
 vi.mock('@/lib/agent-auth/inventory-pairing-budget', () => ({ reserveInventoryPairing: mock.budget }))
 vi.mock('@/lib/api-team', () => ({ getActiveStaffMember: mock.founder }))
 import { handleInternalInventoryConnections } from '@/lib/agent-auth/internal-inventory-browser'
@@ -44,6 +44,19 @@ it('rejects caller-supplied identity/workspace and denies users without manage p
   mock.permission.mockRejectedValue(new Error('forbidden'))
   expect((await run(req({ action: 'create', name: 'Office' })))).toHaveProperty('status', 400)
   expect(mock.create).not.toHaveBeenCalled()
+})
+it('approves a PC that asked from its own app, once, without counting a repeated click', async () => {
+  const link = { bridgeId: 'c'.repeat(21), proof: 'd'.repeat(64), name: 'PC-KANTOR' }
+  let known: { id: string }[] = []
+  mock.select.mockImplementation(() => ({ from: () => ({ where: () => ({ limit: async () => known }) }) }))
+  expect(await (await run(req({ action: 'link', ...link }))).json()).toEqual({ linked: true })
+  expect(mock.approve).toHaveBeenCalledWith(db, principal, 'office', link)
+  known = [{ id: link.bridgeId }]
+  mock.budget.mockResolvedValue(false)
+  expect((await run(req({ action: 'link', ...link }))).status).toBe(200)
+  known = []
+  expect((await run(req({ action: 'link', ...link }))).status).toBe(429)
+  expect((await run(req({ action: 'link', ...link, proof: 'wpair_secret' }))).status).toBe(400)
 })
 it('requires session on reads and never falls back to an owner principal', async () => {
   mock.session.mockResolvedValue(null)

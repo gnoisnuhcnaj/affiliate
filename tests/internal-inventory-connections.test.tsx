@@ -77,7 +77,7 @@ const row = {
   devices: [{ id: 'device', name: 'Office Android', state: 'device', lastSeenAt: new Date().toISOString() }],
 }
 
-it('opens 1-step Hubungkan Computer pairing dialog, validates empty name on click, and sends only the entered name', async () => {
+it('still offers a pairing file to apps from before the browser link, validates empty name on click, and sends only the entered name', async () => {
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) =>
     Response.json(
       init?.method === 'POST'
@@ -89,7 +89,10 @@ it('opens 1-step Hubungkan Computer pairing dialog, validates empty name on clic
   render(<InternalInventoryConnections />)
   await screen.findByText('Belum ada Computer yang terhubung.')
 
-  fireEvent.click(screen.getByRole('button', { name: '+ Hubungkan Computer' }))
+  // The guide comes first; the file is only for older apps.
+  fireEvent.click(screen.getByRole('button', { name: '+ Tambah PC / HP' }))
+  expect((await screen.findByRole('link', { name: 'Unduh untuk Windows' })).getAttribute('href')).toBe('/api/internal-inventory/connections?download=windows')
+  fireEvent.click(screen.getByRole('button', { name: 'Aplikasi versi lama? Pakai berkas pairing' }))
   expect(await screen.findByText('Unduh Installer Windows (.exe)')).toBeTruthy()
 
   const create = await screen.findByRole('button', { name: 'Buat & Salin Kode Pairing' })
@@ -111,7 +114,7 @@ it('distinguishes an unavailable workspace (503) from an empty or offline device
   vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 503 })))
   render(<InternalInventoryConnections />)
   await screen.findByText('Koneksi perangkat belum tersedia untuk workspace ini.')
-  expect(screen.queryByRole('button', { name: '+ Hubungkan Computer' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '+ Tambah PC / HP' })).toBeNull()
   expect(screen.queryByText('Belum ada Computer yang terhubung.')).toBeNull()
 })
 

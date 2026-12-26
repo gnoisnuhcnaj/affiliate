@@ -480,6 +480,7 @@ describe('Paket D — Auto-Wake, Lockscreen/Storage Guard, Orphan Sweep, Telemet
       z,
       fetch,
       customerStatus: false,
+      linked: false,
       internalInventoryMode: true,
       adbExecutable,
       active: undefined,

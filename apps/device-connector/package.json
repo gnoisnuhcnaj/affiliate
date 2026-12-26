@@ -9,7 +9,7 @@
     "bundle": "node preflight.mjs && node build.mjs",
     "bundle:customer": "node preflight.mjs && node build.mjs --customer",
     "bundle:native-control": "node preflight.mjs && node build.mjs --native-control",
-    "pack:customer": "node preflight.mjs --installer && node build.mjs --customer && electron-builder --config customer-builder.json --win nsis --x64 --publish never",
+    "pack:customer": "node preflight.mjs --installer && node build.mjs --native-control && electron-builder --config customer-builder.json --win nsis --x64 --publish never",
     "pack:unpacked": "pnpm bundle && electron-builder --win --x64 --dir --publish never",
     "pack:win": "node preflight.mjs --installer && pnpm bundle && electron-builder --win nsis --x64 --publish never",
     "pack:native-control:unpacked": "pnpm bundle:native-control && electron-builder --config internal-native-control-builder.json --win --x64 --dir --publish never",

@@ -41,6 +41,7 @@ import {
   type WorkspaceDeviceAccountSlotsResponse,
 } from '@/lib/device-slot-types'
 import { needsCalibration, type LastPhoneJob } from '@/lib/phone-job-status'
+import { isPhonePluggedIn, phoneNeedsSetup } from '@/lib/phone-setup'
 import { cn } from '@/lib/utils'
 import {
   ComputerOsTile,
@@ -64,6 +65,7 @@ import {
 } from './device-detail-sheet'
 import { DEVICE_FLOWS_ENDPOINT } from './device-flow-panel'
 import { InternalInventorySetup } from './internal-inventory-setup'
+import { INSTALLER_URL, PhoneSetupGuide } from './phone-setup-guide'
 
 type BrokenFlow = { deviceId: string; platform: MobileMcpPlatform; kind: MobileFlowKind }
 
@@ -168,6 +170,8 @@ export function InternalInventoryConnections({
 
   const [brokenFlows, setBrokenFlows] = useState<BrokenFlow[]>([])
   const [lastJobs, setLastJobs] = useState<LastPhoneJob[]>([])
+  /** Open setup guide; a phone when it is about one that was just plugged in. */
+  const [setupTarget, setSetupTarget] = useState<{ phoneId?: string } | null>(null)
   const [selectedComputerId, setSelectedComputerId] = useState<string | null>(null)
   const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null)
   const [checkingTarget, setCheckingTarget] = useState<string | null>(null)
@@ -576,6 +580,16 @@ export function InternalInventoryConnections({
   const hiddenSet = new Set(prefs.hiddenDeviceIds)
   const activeConnections = connections.filter((c) => !c.revokedAt)
 
+  /** Plugged in, but nobody saw it work yet. Without its check data there is nothing to conclude. */
+  const unfinishedPhones = activeConnections
+    .flatMap((c) => c.devices)
+    .filter((device) => !hiddenSet.has(device.id))
+    .filter((device) => {
+      const phone = { ...device, platformStates: platformStatesByDevice[device.id] ?? [] }
+      const known = device.state === 'unauthorized' || deviceCheckMetaByDevice[device.id] !== undefined
+      return known && isPhonePluggedIn(phone, now) && phoneNeedsSetup(phone)
+    })
+
   const allTargets: DeviceDetailTarget[] = []
   for (const conn of activeConnections) {
     const bridgeDisplayName = prefs.computerAliases[conn.id]?.trim() || conn.name
@@ -649,8 +663,8 @@ export function InternalInventoryConnections({
           {checkingTarget === 'all' ? 'Memeriksa…' : 'Periksa Koneksi'}
         </Button>
 
-        <NewActionButton size="sm" disabled={busy} onClick={openPairDialog}>
-          + Hubungkan Computer
+        <NewActionButton size="sm" disabled={busy} onClick={() => setSetupTarget({})}>
+          + Tambah PC / HP
         </NewActionButton>
       </div>
 
@@ -666,12 +680,29 @@ export function InternalInventoryConnections({
             Belum ada Computer yang terhubung.
           </p>
           <p className="max-w-md text-xs leading-4 text-muted-foreground">
-            Klik &ldquo;+ Hubungkan Computer&rdquo; di kanan atas untuk memasang Windows Connector,
-            lalu colokkan Mobile Phone lewat kabel USB.
+            Pasang aplikasinya di PC Windows, lalu colok HP. Anda dipandu satu per satu sampai HP siap.
           </p>
+          <Button size="sm" className="mt-2" onClick={() => setSetupTarget({})}>
+            Mulai siapkan
+          </Button>
         </div>
       ) : (
         <div className="flex flex-col gap-6">
+          {unfinishedPhones.map(({ id, name, state }) => (
+            <Alert key={id} variant="info">
+              <Smartphone aria-hidden="true" />
+              <AlertDescription className="flex flex-wrap items-center gap-3">
+                <span className="min-w-0 flex-1">
+                  {state === 'unauthorized'
+                    ? 'HP baru tercolok, tinggal diizinkan.'
+                    : `${prefs.deviceAliases[id]?.trim() || name} belum selesai disiapkan.`}
+                </span>
+                <Button size="sm" onClick={() => setSetupTarget({ phoneId: id })}>
+                  Lanjutkan
+                </Button>
+              </AlertDescription>
+            </Alert>
+          ))}
           {activeConnections.map((connection) => {
             const computerDisplayName =
               prefs.computerAliases[connection.id]?.trim() || connection.name
@@ -735,7 +766,7 @@ export function InternalInventoryConnections({
                         {connection.connectorBundleSha256 ? (
                           <span
                             className={cn(
-                              'inline-flex items-center rounded-full px-2 py-0.5 font-mono text-[11px] leading-4',
+                              'inline-flex items-center rounded-full px-2 py-0.5 text-[11px] leading-4',
                               connection.connectorUpToDate === false
                                 ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
                                 : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
@@ -747,12 +778,12 @@ export function InternalInventoryConnections({
                             }
                           >
                             {connection.connectorUpToDate === false
-                              ? `Update tersedia · ${connection.connectorBundleSha256.slice(0, 8)}`
-                              : `Connector terbaru · ${connection.connectorBundleSha256.slice(0, 8)}`}
+                              ? 'Aplikasi diperbarui otomatis sebentar lagi'
+                              : 'Aplikasi versi terbaru'}
                           </span>
                         ) : latestBundleSha256 && computerOnline ? (
                           <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[11px] leading-4 text-muted-foreground">
-                            Menunggu laporan versi Connector
+                            Memeriksa versi aplikasi
                           </span>
                         ) : null}
                       </div>
@@ -879,7 +910,49 @@ export function InternalInventoryConnections({
         onHideDevice={hideDevice}
       />
 
-      {/* Single-step + Hubungkan Computer Pairing Dialog */}
+      <Dialog
+        open={setupTarget !== null}
+        onOpenChange={(nextOpen) => {
+          if (nextOpen) return
+          setSetupTarget(null)
+          void load()
+        }}
+      >
+        <DialogContent className="sm:max-w-xl">
+          <DialogHeader>
+            <DialogTitle>Siapkan HP</DialogTitle>
+            <DialogDescription>Ikuti satu per satu. Setiap langkah dicek sendiri dan lanjut otomatis.</DialogDescription>
+          </DialogHeader>
+          <PhoneSetupGuide
+            phoneId={setupTarget?.phoneId}
+            onFinish={() => {
+              setSetupTarget(null)
+              void load()
+            }}
+          />
+          <div className="flex flex-wrap gap-x-5 border-t border-border/60 pt-3">
+            {installerVersion && (
+              <Button asChild variant="link" size="sm" className="w-fit px-0 text-muted-foreground">
+                <a href={INSTALLER_URL}>Unduh aplikasi untuk PC lain</a>
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              className="w-fit px-0 text-muted-foreground"
+              onClick={() => {
+                setSetupTarget(null)
+                openPairDialog()
+              }}
+            >
+              Aplikasi versi lama? Pakai berkas pairing
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* For apps installed before they could open the browser themselves. */}
       <Dialog
         open={dialogOpen}
         onOpenChange={(nextOpen) => {

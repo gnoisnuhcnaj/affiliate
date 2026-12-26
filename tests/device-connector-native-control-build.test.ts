@@ -10,7 +10,7 @@ it('compiles native control in only through a deliberate non-customer build prof
   expect(build).toContain("const nativeControl = process.argv.includes('--native-control')")
   expect(build).toContain("if (customer && nativeControl) throw new Error('--customer and --native-control are mutually exclusive')")
   expect(build).toContain("const output = customer ? 'dist-customer' : nativeControl ? 'dist-native-control' : 'dist'")
-  expect(build).toContain('define: { CUSTOMER_STATUS_BUILD: String(customer), NATIVE_CONTROL_BUILD: String(nativeControl) }')
+  expect(build).toContain('define: { CUSTOMER_STATUS_BUILD: String(customer), NATIVE_CONTROL_BUILD: String(nativeControl), CONNECTOR_ORIGIN: JSON.stringify(websiteOrigin) }')
   expect(build).not.toMatch(/NATIVE_CONTROL_BUILD: String\(true\)/)
 })
 
@@ -22,7 +22,9 @@ it('enables plug-and-play startup for internal builds while keeping customer bui
   expect(source).toContain('const autoAvailable = () => internalInventoryMode && app.isPackaged')
   // Internal builds auto-arm the plug-and-play USB watcher (still gated by ADB hash + native-host.lock);
   // customer builds compile customerStatus=true so nativeControlMode is always false and stay strictly status-only.
-  expect(source).toContain('if (nativeControlMode) schedulePlugAndPlayWatch(0)')
+  // A PC nobody connected yet asks for approval first; every other start goes straight to the phones.
+  expect(source).toContain('if (nativeControlMode && newComputer) guarded(linkComputer)()')
+  expect(source).toContain('else if (nativeControlMode) schedulePlugAndPlayWatch(0)')
   expect(source).toContain("else if (autoAvailable() && process.argv.includes('--resume-status')) guarded(() => resumeInventory(true))()")
   expect(source).not.toMatch(/whenReady[\s\S]{0,400}startNativeControl/)
   // Shared serialized MCP wrapper co-hosts Kontrol Agent + Multi-HP Auto Upload simultaneously.
@@ -35,7 +37,7 @@ it('enables plug-and-play startup for internal builds while keeping customer bui
   expect(source).toContain("internalInventoryMode ? 'private-internal-inventory' : 'private-workspace-inventory'")
   // Sandboxed agent workspace + unified tray action + dead modes removed.
   expect(source).toContain("path.join(root, 'agent-workspace')")
-  expect(source).toContain('Aktifkan Kontrol Agent')
+  expect(source).toContain("label: 'Lanjutkan'")
   expect(source).not.toContain('startWorkspaceLaunch')
   expect(source).not.toContain('startWorkspaceCatalog')
   // The runtime manifest is read from the bundle directory that actually shipped it.
@@ -67,13 +69,16 @@ it('packages the unified internal builder and native candidate under the same in
   expect(nativeBuilder.nsis.artifactName).not.toBe(internalBuilder.nsis.artifactName)
 })
 
-it('keeps the customer status-only builder unchanged and preserves explicit build scripts', async () => {
+it('ships customers the complete app, signed, and preserves explicit build scripts', async () => {
   const [customerBuilder, internalBuilder, manifest] = await Promise.all([
     file('customer-builder.json').then(JSON.parse),
     file('internal-test-builder.json').then(JSON.parse),
     file('package.json').then(JSON.parse),
   ])
-  expect(customerBuilder.extraMetadata.main).toBe('dist-customer/main.cjs')
+  // ADR-0100: what a customer downloads must be able to upload, not only report a status.
+  expect(customerBuilder.extraMetadata.main).toBe('dist-native-control/main.cjs')
+  expect(customerBuilder.files).toContain('dist-native-control/**')
+  expect(customerBuilder.nsis.runAfterFinish).toBe(true)
   expect(internalBuilder.extraMetadata.main).toBe('dist-native-control/main.cjs')
   expect(customerBuilder.forceCodeSigning).toBe(true)
   expect(manifest.version).toBe('0.1.2')
@@ -82,6 +87,6 @@ it('keeps the customer status-only builder unchanged and preserves explicit buil
   expect(manifest.scripts['pack:native-control:unpacked']).toBe('pnpm bundle:native-control && electron-builder --config internal-native-control-builder.json --win --x64 --dir --publish never')
   expect(manifest.scripts['pack:native-control']).toContain('internal-native-control-builder.json')
   expect(manifest.scripts['pack:native-control']).toContain('--publish never')
-  expect(manifest.scripts['pack:customer']).toBe('node preflight.mjs --installer && node build.mjs --customer && electron-builder --config customer-builder.json --win nsis --x64 --publish never')
+  expect(manifest.scripts['pack:customer']).toBe('node preflight.mjs --installer && node build.mjs --native-control && electron-builder --config customer-builder.json --win nsis --x64 --publish never')
   expect(manifest.scripts['pack:win']).toBe('node preflight.mjs --installer && pnpm bundle && electron-builder --win nsis --x64 --publish never')
 })

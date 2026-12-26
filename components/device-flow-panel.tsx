@@ -86,7 +86,7 @@ interface FlowText {
 const FLOW_TEXT: Record<MobileFlowKind, FlowText> = {
   upload_post: {
     title: 'Upload Konten',
-    subtitle: 'Pilih video, pasang produk, isi caption, posting',
+    subtitle: 'Pilih video, isi caption, posting',
     learning: 'Claude sedang mencoba langkah-langkah ini di HP. Tombol Posting terkunci selama belajar.',
     testing: 'HP sedang menjalankan langkahnya sendiri, tanpa Claude dan tanpa menerbitkan apa pun.',
     ready: 'lolos uji tanpa menerbitkan apa pun. Cek layar terakhirnya, lalu pakai versi ini.',
@@ -550,7 +550,7 @@ export function DeviceFlowPanel({
             <AlertDialogTitle>Pakai versi {confirming?.version} untuk upload?</AlertDialogTitle>
             <AlertDialogDescription>
               Jadwal posting {platformLabel} berikutnya di {displayName} akan memakai langkah ini dan tayang ke
-              publik. Pastikan video, produk, dan caption di layar terakhir sudah benar.
+              publik. Pastikan isi layar terakhir sudah benar.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

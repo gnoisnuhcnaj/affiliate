@@ -4,6 +4,7 @@ import {
 } from '../protocol/mobile-calibration'
 import {
   findBlockedTapWord,
+  flowNeedsProducts,
   FLOW_KIND_LABELS,
   MIN_CAPTION_MATCH_LENGTH,
   resourceIdName,
@@ -574,7 +575,11 @@ export function createUploadFlowPreparer(
         deviceName: job.deviceName,
         deviceSerial: job.deviceSerial,
         steps: session.steps,
-        upload: { caption: job.caption, productNames: job.productNames, mediaFileName },
+        upload: {
+          caption: job.caption,
+          productNames: flowNeedsProducts(job.platform) ? job.productNames : [],
+          mediaFileName,
+        },
       },
       { signal, onStep: session.onStep },
     )

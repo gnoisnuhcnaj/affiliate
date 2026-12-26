@@ -21,9 +21,15 @@ export const mobileFlowKindSchema = z.enum(MOBILE_FLOW_KINDS)
 export const MOBILE_FLOW_TARGETS: readonly { platform: CalibrationPlatform; kind: MobileFlowKind }[] = [
   { platform: 'shopee', kind: 'upload_post' },
   { platform: 'shopee', kind: 'read_metrics' },
+  { platform: 'tiktok', kind: 'upload_post' },
+  { platform: 'instagram', kind: 'upload_post' },
+  { platform: 'facebook', kind: 'upload_post' },
 ]
 
-/** Shopee refuses a video without a product, so its flow has to attach them (ADR-0026). */
+/**
+ * Only Shopee attaches products while uploading, and it refuses a video without one (ADR-0026).
+ * TikTok goes out organic first, Instagram and Facebook have no cart (ADR-0094).
+ */
 export function flowNeedsProducts(platform: string): boolean {
   return platform === 'shopee'
 }
@@ -274,14 +280,9 @@ export const mobileFlowUploadSchema = z.strictObject({
 
 export type MobileFlowUpload = z.infer<typeof mobileFlowUploadSchema>
 
-/** Whether these steps can put this Content in the app completely. */
-export function canFlowUpload(
-  platform: string,
-  steps: readonly MobileFlowStep[],
-  upload: Pick<MobileFlowUpload, 'productNames'>,
-): boolean {
-  const attachesProducts = steps.some((step) => step.action.do === 'tap_product')
-  return attachesProducts || (!flowNeedsProducts(platform) && upload.productNames.length === 0)
+/** Whether these steps put everything this platform needs in the app. */
+export function canFlowUpload(platform: string, steps: readonly MobileFlowStep[]): boolean {
+  return !flowNeedsProducts(platform) || steps.some((step) => step.action.do === 'tap_product')
 }
 
 export const FLOW_STEP_STATUSES = ['waiting', 'running', 'ok', 'skipped', 'failed'] as const

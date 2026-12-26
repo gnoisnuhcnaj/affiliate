@@ -1,5 +1,6 @@
 import { app, Tray, Menu, dialog, nativeImage, powerSaveBlocker, safeStorage, shell } from 'electron'
 import { createRequire } from 'node:module'
+import os from 'node:os'
 import path from 'node:path'
 import { lstat, mkdir, readFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
@@ -22,6 +23,8 @@ import { captureAdbFailureScreenshot, createDefaultDeviceAccountChecker, createD
 import { createMobileFlowRunner, createUploadFlowPreparer } from '../../connector/core/mobile-flow-engine.ts'
 import { createMobileUploadJobsClient, createMultiDeviceUploadScheduler } from '../../connector/core/mobile-upload-scheduler.ts'
 import { checkAndApplyConnectorUpdate } from '../../connector/core/connector-auto-updater.ts'
+import { createConnectorLink, waitForApproval } from '../../connector/core/connector-link.ts'
+import { addWaitingPhones, parseUsbPhones } from '../../connector/core/usb-phones.ts'
 import { cachedAdb, installAdb } from './managed-adb.mjs'
 
 // Replaced at bundle time, not a runtime switch a customer can override.
@@ -32,6 +35,8 @@ const stagingInventoryMode = !customerStatus && process.argv.includes('--workspa
 const internalInventoryMode = customerStatus || !stagingInventoryMode
 // Native control is never enabled in the customer/status build or staging inventory mode.
 const nativeControlMode = !customerStatus && !stagingInventoryMode
+// The website this build belongs to; fixed at bundle time, like the build profile.
+const websiteOrigin = typeof CONNECTOR_ORIGIN !== 'undefined' ? CONNECTOR_ORIGIN : 'https://affiliate.livougroup.com'
 
 const inventoryPairingSchema = z.strictObject({
   origin: z.string().url(),
@@ -47,6 +52,7 @@ let readyForExit = false, exiting = false, stopping = false, operationBusy = fal
 let nativeMcp, nativeRunner, nativeTimer, nativeAbort, nativeStatus
 let autoUploadScheduler, autoUploadMcp, autoUploadTimer, autoUploadAttachRetryTimer, autoUploadConsecutiveErrors = 0, autoUploadAbort, autoUploadPowerBlockerId
 let autoUploadParentSignal, autoUploadParentAbortHandler
+let linked = false, lastWaitingUsbReport = { key: '', at: 0 }
 let manualPaused = false, plugAndPlayTimer, connectorUpdateTimer, connectorUpdateInFlight = false
 
 function validateOrigin(value) {
@@ -265,6 +271,88 @@ async function resumeInventory(automatic = false) {
   } finally { if (!reporting) await stop() }
 }
 
+/** Android's USB tool without questions: agreeing on the website covers Google's terms (ADR-0100). */
+async function prepareAdb() {
+  if (adbExecutable) return true
+  try {
+    adbExecutable = await cachedAdb(root)
+    if (!adbExecutable) {
+      status = 'Menyiapkan alat USB · mengunduh dari Google'; updateTray()
+      adbExecutable = await installAdb(root)
+    }
+    return true
+  } catch {
+    // Offline or blocked by a company network: fall back to asking.
+    return selectAdb()
+  }
+}
+
+/** First start, or a new connection: a person approves this PC in the browser, nothing else. */
+async function linkComputer() {
+  if (active || runner || nativeRunner || stopping) return
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('Enkripsi DPAPI tidak tersedia; koneksi ditolak')
+  const link = createConnectorLink(websiteOrigin, os.hostname())
+  const client = createWorkspaceInventoryClient(websiteOrigin, link.bridgeId, fetch, 'internal')
+  const cancelled = new AbortController(), approved = new AbortController()
+  status = `Menunggu persetujuan di browser · ${link.confirmation}`; updateTray()
+  await shell.openExternal(link.url)
+  const prompt = (async () => {
+    while (!approved.signal.aborted) {
+      const choice = await dialog.showMessageBox({
+        type: 'info',
+        title: 'Hubungkan ke website',
+        message: `Kode PC ini: ${link.confirmation}`,
+        detail: 'Browser sudah terbuka. Pastikan kodenya sama, lalu tekan "Hubungkan PC ini". Jendela ini tertutup sendiri setelah berhasil.',
+        buttons: ['Buka browser lagi', 'Batal'],
+        defaultId: 0,
+        cancelId: 1,
+        noLink: true,
+        signal: approved.signal,
+      })
+      if (approved.signal.aborted) return
+      if (choice.response !== 0) { cancelled.abort(); return }
+      await shell.openExternal(link.url)
+    }
+  })()
+  let token
+  try {
+    ({ token } = await waitForApproval({ redeem: () => client.pair(link.code), signal: cancelled.signal }))
+  } catch {
+    status = 'Belum terhubung · pilih Hubungkan ke website'; updateTray()
+    return
+  } finally {
+    approved.abort()
+    await prompt.catch(() => {})
+  }
+  if (!(await prepareAdb())) {
+    status = 'Alat USB belum siap · pilih Hubungkan ke website'; updateTray()
+    return
+  }
+  await createInventoryCredentialStore(root, safeStorage).save({
+    version: 1, origin: websiteOrigin, bridgeId: link.bridgeId, token, adbExecutable,
+  })
+  linked = true
+  if (autoAvailable()) await changeAutoResume(true)
+  status = 'PC terhubung · colok HP untuk melanjutkan'; updateTray()
+  schedulePlugAndPlayWatch(250, true)
+}
+
+async function readUsbPhones(adbPath = adbExecutable) {
+  const { stdout } = await exec(adbPath, ['devices', '-l'], { shell: false, windowsHide: true, timeout: 5000, maxBuffer: 65536 })
+  return parseUsbPhones(stdout)
+}
+
+/** Keeps the website informed while no phone is usable yet: the PC is on, and what it is waiting for. */
+async function reportWaitingUsb(saved, stdout) {
+  const phones = parseUsbPhones(stdout)
+  const key = phones.map(phone => `${phone.id}:${phone.state}`).join('|')
+  if (key === lastWaitingUsbReport.key && Date.now() - lastWaitingUsbReport.at < 10_000) return
+  lastWaitingUsbReport = { key, at: Date.now() }
+  const client = createWorkspaceInventoryClient(validateOrigin(saved.origin), saved.bridgeId, fetch, 'internal')
+  // A missed report is repeated in ten seconds; it never holds up the phone itself.
+  await client.heartbeatDevices(saved.token, phones).catch(() => {})
+}
+
 async function connectAndPair() {
   if (nativeRunner || stopping) return
   if (customerStatus) {
@@ -404,7 +492,9 @@ async function startNativeStatusHeartbeat(saved, origin) {
   await readback.connect()
   try {
     const client = createWorkspaceInventoryClient(origin, saved.bridgeId, fetch, 'internal')
-    const reporter = createWorkspaceInventoryReporter({ allDevices: true, token: saved.token, client, mcp: readback })
+    // A second phone can be plugged in while the first one works; the website should see it too.
+    const phones = { listDevices: async (...args) => addWaitingPhones(await readback.listDevices(...args), readUsbPhones) }
+    const reporter = createWorkspaceInventoryReporter({ allDevices: true, token: saved.token, client, mcp: phones })
     const state = { reporter, readback, signal: nativeAbort.signal, timer: undefined }
     const report = await reporter.runOnce(state.signal)
     nativeStatus = state
@@ -480,7 +570,7 @@ async function startNativeControl() {
   if (!saved) {
     await dialog.showMessageBox({
       type: 'info',
-      message: 'Belum ada perangkat terhubung. Pilih Hubungkan Perangkat (Pairing)... terlebih dahulu.',
+      message: 'PC ini belum terhubung. Pilih Hubungkan ke website terlebih dahulu.',
     })
     return
   }
@@ -779,8 +869,8 @@ async function attachAutoUploadToSharedMcp(sharedNative, saved, origin, _workspa
       metricsReader,
       accountChecker,
       flowRunner,
-      heartbeatDevices: (devices, heartbeatSignal) =>
-        inventoryClient.heartbeatDevices(saved.token, devices, heartbeatSignal),
+      heartbeatDevices: async (devices, heartbeatSignal) =>
+        inventoryClient.heartbeatDevices(saved.token, await addWaitingPhones(devices, readUsbPhones), heartbeatSignal),
       collectDeviceTelemetry: (serials, telemetrySignal) =>
         Promise.all(
           serials.map(serial => probeAndroidDeviceTelemetry(runAdb, serial, telemetrySignal)),
@@ -920,7 +1010,7 @@ async function runConnectorAutoUpdate(interactive) {
   const saved = await createInventoryCredentialStore(root, safeStorage).load().catch(() => null)
   if (!saved) {
     if (interactive) {
-      await dialog.showMessageBox({ type: 'info', message: 'Hubungkan Perangkat (Pairing) terlebih dahulu sebelum memeriksa pembaruan.' })
+      await dialog.showMessageBox({ type: 'info', message: 'Hubungkan ke website terlebih dahulu sebelum memeriksa pembaruan.' })
     }
     return null
   }
@@ -1081,8 +1171,9 @@ async function plugAndPlayWatchTick() {
     return
   }
   const saved = await createInventoryCredentialStore(root, safeStorage).load().catch(() => null)
+  linked = Boolean(saved)
   if (!saved) {
-    status = 'Belum ada HP terhubung · klik Hubungkan Perangkat (Pairing)...'
+    status = 'Belum terhubung · pilih Hubungkan ke website'
     updateTray()
     return
   }
@@ -1104,6 +1195,7 @@ async function plugAndPlayWatchTick() {
     return
   }
   let onlineSerials = []
+  let usbOutput = ''
   try {
     const { stdout } = await exec(saved.adbExecutable, ['devices', '-l'], {
       shell: false,
@@ -1111,6 +1203,7 @@ async function plugAndPlayWatchTick() {
       timeout: 4000,
       maxBuffer: 65536,
     })
+    usbOutput = stdout
     onlineSerials = listOnlinePhysicalAdbSerials(stdout)
   } catch (adbError) {
     onlineSerials = []
@@ -1136,6 +1229,8 @@ async function plugAndPlayWatchTick() {
   if (!usbReady) {
     status = 'Siap otomatis · menunggu HP dicolokkan ke USB...'
     updateTray()
+    if (typeof reportWaitingUsb === 'function') await reportWaitingUsb(saved, usbOutput)
+    if (manualPaused || stopping) return
     schedulePlugAndPlayWatch(5000)
     return
   }
@@ -1163,23 +1258,28 @@ async function plugAndPlayWatchTick() {
 function updateTray() {
   if (!tray) return
   const idle = !stopping && !operationBusy
+  const help = [
+    ...(nativeControlMode ? [{ label: 'Periksa pembaruan', enabled: idle, click: guarded(checkConnectorUpdateManual) }] : []),
+    { label: 'Periksa sambungan USB', enabled: idle, click: guarded(diagnoseAdb) },
+    // For a connection that was removed on the website, or a PC that moves to another workspace.
+    ...(nativeControlMode && linked ? [{ label: 'Hubungkan ulang ke website', enabled: idle && !nativeRunner, click: guarded(linkComputer) }] : []),
+    { label: 'Pakai berkas pairing...', enabled: idle && !nativeRunner, click: guarded(connectAndPair) },
+  ]
   const items = [
     { label: status, enabled: false },
-    { label: 'Hubungkan Perangkat (Pairing)...', enabled: idle && !nativeRunner, click: guarded(connectAndPair) },
-  ]
-  if (nativeControlMode) {
-    items.push(
-      nativeRunner
-        ? { label: 'Matikan Kontrol Agent', enabled: idle, click: guarded(stopNativeControl) }
-        : { label: 'Aktifkan Kontrol Agent', enabled: idle, click: guarded(startNativeControl) },
-    )
-  }
-  items.push(
-    ...(nativeControlMode ? [{ label: 'Periksa Pembaruan Connector', enabled: idle, click: guarded(checkConnectorUpdateManual) }] : []),
-    { label: 'Diagnosis USB', enabled: idle, click: guarded(diagnoseAdb) },
+    ...(nativeControlMode && !linked ? [{ label: 'Hubungkan ke website', enabled: idle, click: guarded(linkComputer) }] : []),
+    ...(nativeControlMode && linked
+      ? [
+          { label: 'Siapkan HP di website', click: () => { void shell.openExternal(`${websiteOrigin}/accounts?tab=devices`) } },
+          nativeRunner
+            ? { label: 'Jeda', enabled: idle, click: guarded(stopNativeControl) }
+            : { label: 'Lanjutkan', enabled: idle, click: guarded(startNativeControl) },
+        ]
+      : []),
+    { label: 'Bantuan', submenu: help },
     { type: 'separator' },
     { label: 'Keluar', click: () => app.quit() },
-  )
+  ]
   tray.setToolTip(`Affiliate Phone Connector · ${status}`)
   tray.setContextMenu(Menu.buildFromTemplate(items))
 }
@@ -1197,7 +1297,11 @@ else app.whenReady().then(async () => {
   const icon = nativeImage.createFromBitmap(pixels, { width: 16, height: 16, scaleFactor: 1 })
   tray = new Tray(icon); updateTray()
   if (nativeControlMode && app.isPackaged) scheduleConnectorAutoUpdate(45_000)
-  if (nativeControlMode) schedulePlugAndPlayWatch(0)
+  // Only a PC with nothing saved is new. One whose saved connection cannot be read right now is not.
+  const newComputer = await createInventoryCredentialStore(root, safeStorage).load().then(saved => !saved, () => false)
+  linked = !newComputer
+  if (nativeControlMode && newComputer) guarded(linkComputer)()
+  else if (nativeControlMode) schedulePlugAndPlayWatch(0)
   else if (autoAvailable() && process.argv.includes('--resume-status')) guarded(() => resumeInventory(true))()
   else if (customerStatus) guarded(async () => {
     if (await createInventoryCredentialStore(root, safeStorage).load()) await resumeInventory()

@@ -12,7 +12,8 @@ export const inventoryCredentialSchema = z.strictObject({
   bridgeId: z.string().regex(/^[A-Za-z0-9_-]{21}$/),
   token: z.string().regex(/^wbridge_[A-Za-z0-9_-]{21}_[A-Za-z0-9_-]{43}$/),
   autoResumeAdbHash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
-  selectedSerial: z.string().regex(/^[A-Za-z0-9_.:-]{1,128}$/),
+  /** Only status-only installs are tied to one phone; every other install serves all of them. */
+  selectedSerial: z.string().regex(/^[A-Za-z0-9_.:-]{1,128}$/).optional(),
   adbExecutable: z.string().refine(value => path.win32.isAbsolute(value) && !value.startsWith('\\\\') && !path.win32.dirname(value).includes(';') && path.win32.basename(value).toLowerCase() === 'adb.exe'),
 }).refine(value => value.token.startsWith(`wbridge_${value.bridgeId}_`), 'Inventory credential belongs to another bridge')
 export type InventoryCredential = z.infer<typeof inventoryCredentialSchema>

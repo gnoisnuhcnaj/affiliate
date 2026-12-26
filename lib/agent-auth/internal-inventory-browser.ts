@@ -9,19 +9,22 @@ import { readAuthJson, sameOriginMutation } from '@/lib/auth/request-security'
 import { resolveWorkspaceSession } from '@/lib/workspaces/session'
 import { withWorkspaceTransaction } from '@/lib/workspaces/transaction'
 import { requireWorkspacePermission } from '@/lib/workspaces/access'
-import { createWorkspaceBridge, revokeWorkspaceBridge } from '@/lib/workspaces/bridge-credentials'
+import { approveWorkspaceBridgeLink, createWorkspaceBridge, revokeWorkspaceBridge } from '@/lib/workspaces/bridge-credentials'
 import { connectorInstallerDownload, connectorInstallerVersion } from '@/lib/connector-installer'
 import { readConnectorReleaseManifest } from '@/lib/connector-auto-update-server'
 import {
   getConnectorBridgeRuntimeMap,
   type ConnectorBridgeRuntimeMap,
 } from '@/lib/connector-bridge-status'
+import { connectorLinkSchema } from '@/connector/protocol/connector-link'
+import { WorkspaceConflictError } from '@/lib/workspaces/errors'
 import { reserveInventoryPairing } from './inventory-pairing-budget'
 import type { InternalInventoryBinding } from './internal-inventory-policy'
 
 const headers = { 'Cache-Control': 'private, no-store', Vary: 'Cookie', 'Referrer-Policy': 'no-referrer' }
 const mutation = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('create'), name: z.string().trim().min(1).max(100) }),
+  connectorLinkSchema.extend({ action: z.literal('link') }),
   z.strictObject({ action: z.literal('revoke'), bridgeId: z.string().regex(/^[A-Za-z0-9_-]{21}$/) }),
 ])
 
@@ -43,6 +46,13 @@ export async function handleInternalInventoryConnections(request: Request, db: D
         if (!await reserveInventoryPairing(tx, binding.workspaceId)) return { error: 'Batas pairing tercapai; periksa koneksi yang sudah ada sebelum mencoba lagi' }
         const paired = await createWorkspaceBridge(tx, session.principal, binding.workspaceId, body.name)
         return { pairing: { origin: binding.origin, bridgeId: paired.id, code: paired.code }, expiresAt: paired.expiresAt }
+      }
+      if (body?.action === 'link') {
+        const link = { bridgeId: body.bridgeId, proof: body.proof, name: body.name }
+        const [known] = await tx.select({ id: workspaceBridges.id }).from(workspaceBridges).where(eq(workspaceBridges.id, link.bridgeId)).limit(1)
+        if (!known && !await reserveInventoryPairing(tx, binding.workspaceId)) return { error: 'Terlalu banyak PC dihubungkan sekaligus. Tunggu satu menit, lalu coba lagi.' }
+        await approveWorkspaceBridgeLink(tx, session.principal, binding.workspaceId, link)
+        return { linked: true }
       }
       if (body?.action === 'revoke') {
         await revokeWorkspaceBridge(tx, session.principal, binding.workspaceId, body.bridgeId)
@@ -85,5 +95,8 @@ export async function handleInternalInventoryConnections(request: Request, db: D
     if (result instanceof Response) return result
     if ('error' in result) return Response.json(result, { status: 429, headers: { ...headers, 'Retry-After': '60' } })
     return Response.json(result, { headers })
-  } catch { return Response.json({ error: 'Pengelolaan koneksi internal tidak tersedia' }, { status: 400, headers }) }
+  } catch (error) {
+    if (error instanceof WorkspaceConflictError) return Response.json({ error: error.message }, { status: 409, headers })
+    return Response.json({ error: 'Pengelolaan koneksi internal tidak tersedia' }, { status: 400, headers })
+  }
 }

@@ -12,7 +12,7 @@ aturan alur baca saja tidak cukup.
 
 ## Keputusan
 
-Jenis alur baru `upload_post`, dimulai dari **Shopee**. Langkah dari menu utama sampai layar
+Jenis alur baru `upload_post` untuk **Shopee, TikTok, Instagram, dan Facebook**. Langkah dari menu utama sampai layar
 terakhir bisa diajarkan per HP. Yang **tidak** bisa diajarkan:
 
 - **Isi postingan.** Alur hanya menunjuk kolomnya. Video, caption, dan nama produk selalu diambil
@@ -57,5 +57,6 @@ mengikuti pekerjaan terakhir di HP itu: *Terakhir berhasil*, *Terakhir gagal*, *
 - Setiap ketukan agent selama kalibrasi membutuhkan satu pembacaan layar tambahan, sehingga
   belajar sedikit lebih lambat. Di luar kalibrasi tidak ada perubahan.
 - Hanya untuk satu video per Content. Foto dan carousel tetap memakai langkah bawaan.
-- TikTok, Instagram, dan Facebook menyusul dengan menambah target di `MOBILE_FLOW_TARGETS` dan
-  langkah awalnya, setelah alur Shopee terbukti di HP asli.
+- Langkah awal tiap platform (`SUGGESTED_UPLOAD_STEPS`) berasal dari pengetahuan langkah bawaan dan
+  belum terbukti di HP asli. Itu titik mulai untuk agent, bukan alur yang boleh dipakai tanpa uji.
+- Komentar link Facebook dan keranjang TikTok tetap pekerjaan terpisah dengan langkah bawaan.

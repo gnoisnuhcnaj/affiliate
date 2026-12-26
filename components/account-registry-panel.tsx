@@ -150,6 +150,8 @@ function getCrossPostBadgeLabel(
 }
 
 export interface AccountRegistryPanelProps {
+  /** Opens on this tab, for links from the app on the PC. */
+  initialTab?: AccountsPageTab
   /** Server-prefetched account rows so `/accounts` paints complete without an initial client waterfall. */
   initialAccounts?: AccountView[]
   /** Server-prefetched per-identity Instagram cross-post prefs so badges paint without a client waterfall. */
@@ -166,6 +168,7 @@ export interface AccountRegistryPanelProps {
 export function AccountRegistryPanel({
   initialAccounts,
   initialCrossPostPrefs,
+  initialTab = 'akun',
 }: AccountRegistryPanelProps = {}) {
   const { user } = useCurrentUser()
   const canEdit = user !== null && hasPagePermission(user, '/accounts', 'edit')
@@ -173,7 +176,7 @@ export function AccountRegistryPanel({
   const canManageDevices = user !== null && canManageDeviceConnections(user)
   const isFounder = user?.accountLevel === 'founder'
 
-  const [activeTab, setActiveTab] = useState<AccountsPageTab>('akun')
+  const [activeTab, setActiveTab] = useState<AccountsPageTab>(initialTab)
   const [accountViewMode, setAccountViewMode] = useState<AccountViewMode>('cards')
   const [vaultQuickFilter, setVaultQuickFilter] = useState<VaultQuickFilter>('all')
   const [requestedDeviceId, setRequestedDeviceId] = useState<string | null>(null)

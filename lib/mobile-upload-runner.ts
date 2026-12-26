@@ -51,6 +51,7 @@ import {
   type DevicePlatformSessionStatus,
   type MobileMcpPlatform,
 } from './device-slot-types'
+import { NEW_PHONE_NAME } from '@/connector/protocol/usb-phones'
 import { detectPlatformByMarker } from './link-validation'
 import { recordConnectorBridgeRuntime } from './connector-bridge-status'
 import { getMobileCalibrationConfig } from './mobile-calibration-server'
@@ -323,9 +324,12 @@ export async function pollDueMobileUploadJobs(
         const nextBattery = telemetry.batteryPercent ?? freshDevice.batteryPercent
         const nextStorage = telemetry.freeStorageMb ?? freshDevice.freeStorageMb
         const nextLocked = telemetry.screenLocked ?? freshDevice.screenLocked
+        const nextName =
+          freshDevice.name === NEW_PHONE_NAME ? (telemetry.name ?? freshDevice.name) : freshDevice.name
         await tx
           .update(workspaceDevices)
           .set({
+            name: nextName,
             batteryPercent: nextBattery,
             freeStorageMb: nextStorage,
             screenLocked: nextLocked,
@@ -340,6 +344,7 @@ export async function pollDueMobileUploadJobs(
           )
         freshDevice = {
           ...freshDevice,
+          name: nextName,
           batteryPercent: nextBattery,
           freeStorageMb: nextStorage,
           screenLocked: nextLocked,

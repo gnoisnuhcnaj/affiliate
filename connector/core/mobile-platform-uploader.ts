@@ -17,7 +17,7 @@ import type {
   DevicePlatformCheckResult,
   SyncedPostMetrics,
 } from '../protocol/mobile-upload-jobs'
-import type { MobileFlowStep } from '../protocol/mobile-flow'
+import { flowNeedsProducts, type MobileFlowStep } from '../protocol/mobile-flow'
 import type { FlowStepListener, MobileFlowOutcome } from './mobile-flow-engine'
 import type { StagedJobMedia } from './mobile-media-transfer'
 import type { AuthorizeNativeMobileCall } from './mobile-mcp-native'
@@ -3414,7 +3414,8 @@ export function createDefaultMobileMcpUploadDriver(
         }
         if (outcome.ok && publishButton) {
           trace.push('flow:ok')
-          return await publishAndConfirm(publishButton, job.productNames.length > 0, (list) =>
+          const cartAttached = flowNeedsProducts(job.platform) && job.productNames.length > 0
+          return await publishAndConfirm(publishButton, cartAttached, (list) =>
             Boolean(prepared.findPublishButton(list)),
           )
         }

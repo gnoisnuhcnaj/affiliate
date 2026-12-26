@@ -20,6 +20,7 @@ import { canonicalProfileUrl } from '@/connector/core/mobile-platform-uploader'
 import {
   canFlowReachPost,
   canFlowUpload,
+  flowNeedsProducts,
   isMobileFlowTarget,
   MOBILE_FLOW_TARGETS,
   mobileFlowStepsSchemas,
@@ -61,29 +62,32 @@ type FlowRow = typeof mobileFlows.$inferSelect
 type RunRow = typeof mobileFlowRuns.$inferSelect
 
 /** What an agent starts from on a phone nobody calibrated yet. Unproven until a test passes. */
-const SUGGESTED_STEPS: Record<MobileFlowKind, readonly MobileFlowStep[]> = {
-  read_metrics: [
-    { id: 'buka-postingan', title: 'Buka postingan', action: { do: 'open_post' } },
-    { id: 'tutup-popup', title: 'Tutup popup bila ada', optional: true, action: { do: 'close_popup' } },
-    {
-      id: 'baca-tayangan',
-      title: 'Baca jumlah tayangan',
-      action: { do: 'read', metric: 'views', target: ['tayangan', 'penayangan', 'views'] },
-    },
-    {
-      id: 'baca-suka',
-      title: 'Baca jumlah suka',
-      optional: true,
-      action: { do: 'read', metric: 'likes', target: ['suka', 'likes'] },
-    },
-    {
-      id: 'baca-komentar',
-      title: 'Baca jumlah komentar',
-      optional: true,
-      action: { do: 'read', metric: 'comments', target: ['komentar', 'comments'] },
-    },
-  ],
-  upload_post: [
+const SUGGESTED_READ_STEPS: readonly MobileFlowStep[] = [
+  { id: 'buka-postingan', title: 'Buka postingan', action: { do: 'open_post' } },
+  { id: 'tutup-popup', title: 'Tutup popup bila ada', optional: true, action: { do: 'close_popup' } },
+  {
+    id: 'baca-tayangan',
+    title: 'Baca jumlah tayangan',
+    action: { do: 'read', metric: 'views', target: ['tayangan', 'penayangan', 'views'] },
+  },
+  {
+    id: 'baca-suka',
+    title: 'Baca jumlah suka',
+    optional: true,
+    action: { do: 'read', metric: 'likes', target: ['suka', 'likes'] },
+  },
+  {
+    id: 'baca-komentar',
+    title: 'Baca jumlah komentar',
+    optional: true,
+    action: { do: 'read', metric: 'comments', target: ['komentar', 'comments'] },
+  },
+]
+
+const CLOSE_KEYBOARD: MobileFlowStep = { id: 'tutup-keyboard', title: 'Tutup keyboard', action: { do: 'back' } }
+
+const SUGGESTED_UPLOAD_STEPS: Record<MobileMcpPlatform, readonly MobileFlowStep[]> = {
+  shopee: [
     {
       id: 'buka-live-video',
       title: 'Buka Live & Video',
@@ -157,13 +161,129 @@ const SUGGESTED_STEPS: Record<MobileFlowKind, readonly MobileFlowStep[]> = {
       title: 'Isi caption',
       action: { do: 'type_caption', target: ['com.shopee.id.dfpluginshopee16:id/et_caption'] },
     },
-    { id: 'tutup-keyboard', title: 'Tutup keyboard', action: { do: 'back' } },
+    CLOSE_KEYBOARD,
     {
       id: 'siap-posting',
       title: 'Siap di tombol Posting',
       action: { do: 'publish', target: ['com.shopee.id.dfpluginshopee16:id/btn_post', 'exact:Posting'] },
     },
   ],
+  tiktok: [
+    {
+      id: 'buat-video',
+      title: 'Tekan tombol buat (+)',
+      action: { do: 'tap', target: ['com.ss.android.ugc.trill:id/osa', 'exact:Buat', 'exact:Create'] },
+    },
+    {
+      id: 'buka-galeri',
+      title: 'Buka galeri',
+      optional: true,
+      action: { do: 'tap', target: ['exact:Unggah', 'exact:Upload', 'exact:Album'] },
+    },
+    { id: 'pilih-video', title: 'Pilih video', action: { do: 'pick_media' } },
+    {
+      id: 'lanjut-galeri',
+      title: 'Lanjut dari galeri',
+      action: {
+        do: 'tap',
+        target: ['com.ss.android.ugc.trill:id/q5b', 'com.ss.android.ugc.trill:id/q5i', 'exact:Berikutnya', 'exact:Next'],
+      },
+    },
+    {
+      id: 'lanjut-edit',
+      title: 'Lanjut dari edit video',
+      optional: true,
+      action: { do: 'tap', target: ['com.ss.android.ugc.trill:id/q5k', 'exact:Berikutnya', 'exact:Next'] },
+    },
+    {
+      id: 'isi-caption',
+      title: 'Isi caption',
+      action: { do: 'type_caption', target: ['com.ss.android.ugc.trill:id/hhq'] },
+    },
+    CLOSE_KEYBOARD,
+    {
+      id: 'siap-posting',
+      title: 'Siap di tombol Posting',
+      action: { do: 'publish', target: ['com.ss.android.ugc.trill:id/tr0', 'exact:Posting', 'exact:Post'] },
+    },
+  ],
+  instagram: [
+    {
+      id: 'buat-reel',
+      title: 'Tekan tombol buat (+)',
+      action: {
+        do: 'tap',
+        target: ['com.instagram.android:id/action_bar_left_button', 'com.instagram.android:id/creation_tab'],
+      },
+    },
+    {
+      id: 'mode-reel',
+      title: 'Pilih Reel',
+      optional: true,
+      action: { do: 'tap', target: ['com.instagram.android:id/cam_dest_clips', 'exact:Reel'] },
+    },
+    { id: 'pilih-video', title: 'Pilih video', action: { do: 'pick_media' } },
+    {
+      id: 'lanjut-edit',
+      title: 'Lanjut dari edit video',
+      action: {
+        do: 'tap',
+        target: ['com.instagram.android:id/clips_right_action_button', 'exact:Berikutnya', 'exact:Next'],
+      },
+    },
+    {
+      id: 'tutup-tips',
+      title: 'Tutup tips bila ada',
+      optional: true,
+      action: { do: 'close_popup', target: ['com.instagram.android:id/bb_primary_action_container'] },
+    },
+    {
+      id: 'isi-caption',
+      title: 'Isi caption',
+      action: { do: 'type_caption', target: ['com.instagram.android:id/caption_input_text_view'] },
+    },
+    CLOSE_KEYBOARD,
+    {
+      id: 'siap-posting',
+      title: 'Siap di tombol Bagikan',
+      action: { do: 'publish', target: ['com.instagram.android:id/share_button', 'exact:Bagikan', 'exact:Share'] },
+    },
+  ],
+  facebook: [
+    {
+      id: 'buat-postingan',
+      title: 'Buka kotak postingan',
+      action: { do: 'tap', target: ['Apa yang Anda pikirkan', "What's on your mind"] },
+    },
+    {
+      id: 'buka-galeri',
+      title: 'Buka galeri',
+      optional: true,
+      action: { do: 'tap', target: ['Foto/video', 'Photo/video'] },
+    },
+    { id: 'pilih-video', title: 'Pilih video', action: { do: 'pick_media' } },
+    {
+      id: 'lanjut-galeri',
+      title: 'Lanjut dari galeri',
+      optional: true,
+      action: { do: 'tap', target: ['exact:Selesai', 'exact:Berikutnya', 'exact:Next'] },
+    },
+    {
+      id: 'isi-caption',
+      title: 'Isi caption',
+      action: { do: 'type_caption', target: ['Apa yang Anda pikirkan', "What's on your mind"] },
+    },
+    CLOSE_KEYBOARD,
+    {
+      id: 'siap-posting',
+      title: 'Siap di tombol Posting',
+      action: { do: 'publish', target: ['exact:Posting', 'exact:Post'] },
+    },
+  ],
+}
+
+export function suggestedSteps(scope: Pick<FlowScope, 'platform' | 'kind'>): readonly MobileFlowStep[] {
+  return scope.kind === 'upload_post' ? SUGGESTED_UPLOAD_STEPS[scope.platform] : SUGGESTED_READ_STEPS
 }
 
 export function waitingSteps(steps: readonly MobileFlowStep[]): FlowRunStep[] {
@@ -570,8 +690,11 @@ export async function listPhoneUploads(
 
   return videos.flatMap((video) => {
     const account = accountByIdentity.get(normalizeUsername(video.identity ?? ''))
-    const productNames = featured.filter((row) => row.contentId === video.id).map((row) => row.name)
-    if (!account || productNames.length === 0) return []
+    const needsProducts = flowNeedsProducts(platform)
+    const productNames = needsProducts
+      ? featured.filter((row) => row.contentId === video.id).map((row) => row.name)
+      : []
+    if (!account || (needsProducts && productNames.length === 0)) return []
     return [
       {
         contentId: video.id,
@@ -609,7 +732,7 @@ async function listSamples(db: DbConnection, scope: FlowScope): Promise<FlowSamp
 function canUseSample(platform: string, steps: readonly MobileFlowStep[], sample: FlowSample): boolean {
   return sample.kind === 'read_metrics'
     ? canFlowReachPost(steps, sample.post)
-    : canFlowUpload(platform, steps, sample.upload)
+    : canFlowUpload(platform, steps)
 }
 
 const MISSING_SAMPLE: Record<MobileFlowKind, { learn: string; test: string }> = {
@@ -620,8 +743,8 @@ const MISSING_SAMPLE: Record<MobileFlowKind, { learn: string; test: string }> = 
   },
   upload_post: {
     learn:
-      'Belum ada video untuk dijadikan contoh. Siapkan satu Content video yang akunnya ada di HP ini dan sudah punya produk.',
-    test: 'Tidak ada video yang bisa dipakai menguji alur ini. Alurnya juga harus memasang produk.',
+      'Belum ada video untuk dijadikan contoh. Siapkan satu Content video yang akunnya ada di HP ini. Untuk Shopee, produknya juga harus sudah dipilih.',
+    test: 'Tidak ada video yang bisa dipakai menguji alur ini. Untuk Shopee, alurnya juga harus memasang produk.',
   },
 }
 
@@ -719,7 +842,7 @@ export async function startFlowCalibration(
             .orderBy(desc(mobileFlows.activatedAt))
             .limit(1)
     const base = own[0] ?? other
-    const steps = base?.steps ?? SUGGESTED_STEPS[scope.kind]
+    const steps = base?.steps ?? suggestedSteps(scope)
     const brokenStep = own[0]?.brokenStepId
       ? { id: own[0].brokenStepId, message: own[0].brokenMessage }
       : null

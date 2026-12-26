@@ -120,7 +120,8 @@ Indeks seluruh keputusan arsitektur **Affiliate LivouGroup** (`ADR-0001` sampai 
 | [ADR-0088](0088-opsi-durasi-sesi-oauth-agent-hingga-tanpa-batas-waktu.md) | Opsi Durasi Sesi OAuth Agent hingga Tanpa Batas Waktu (`24 jam`–`90 hari` & `Tidak kedaluwarsa`) | Diterima |
 | [ADR-0089](0089-kalibrasi-selector-dinamis-tanpa-redeploy-via-mobile-mcp.md) | Kalibrasi Selector Dinamis Tanpa Redeploy via Remote Mobile MCP & Self-Healing ADB | Diterima |
 | [ADR-0097](0097-alur-hp-hasil-kalibrasi-agent.md) | Alur HP diajarkan agent sekali, lalu dijalankan web sendiri (dimulai dari baca performa Shopee) | Diterima |
-| [ADR-0098](0098-alur-upload-hasil-kalibrasi-agent.md) | Alur upload HP diajarkan agent, tombol Posting tetap milik aplikasi (dimulai dari Shopee) | Diterima |
+| [ADR-0098](0098-alur-upload-hasil-kalibrasi-agent.md) | Alur upload HP diajarkan agent, tombol Posting tetap milik aplikasi | Diterima |
+| [ADR-0100](0100-menghubungkan-pc-dan-hp-tanpa-langkah-teknis.md) | Menghubungkan PC dan HP tanpa langkah teknis: persetujuan di browser, panduan HP yang mengecek sendiri, satu aplikasi lengkap | Diterima |
 | [ADR-0090](0090-snapshot-gambar-frame-diskusi-ke-object-storage.md) | Snapshot Gambar Dasar Lampiran Frame Diskusi ke Object Storage | Diterima |
 
 ## 7. Infrastruktur & Lingkungan

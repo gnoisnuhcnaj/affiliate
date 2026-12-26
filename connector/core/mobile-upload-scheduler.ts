@@ -996,8 +996,12 @@ export function createMultiDeviceUploadScheduler(options: {
         }
       }
 
+      const nameBySerial = new Map(devices.map((device) => [device.id, device.name.trim().slice(0, 100)]))
       const deviceTelemetry = options.collectDeviceTelemetry
-        ? await options.collectDeviceTelemetry(idleSerials, signal).catch(() => [])
+        ? (await options.collectDeviceTelemetry(idleSerials, signal).catch(() => [])).map((item) => ({
+            ...item,
+            ...(nameBySerial.get(item.serial) ? { name: nameBySerial.get(item.serial) } : {}),
+          }))
         : undefined
       const claimedJobs = await options.jobsClient.pollDueJobs(idleSerials, signal, deviceTelemetry)
       let startedCount = 0

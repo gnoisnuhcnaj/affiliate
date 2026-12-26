@@ -91,7 +91,7 @@ export async function handleNativeControlGateway(
             const serials = [...new Set(devices.map(device => device.serial))].sort()
             if (serials.length === 0) throw new NativeConnectorUnavailableError('Native delegated device unavailable')
             const calibrationHint = localTools
-              ? ' To calibrate TikTok/Shopee/Instagram/Facebook UI selectors live without redeploying: inspect recent errors with livou_get_mobile_calibration, read the phone screen with mobile_list_elements_on_screen, dry-run candidate patterns with livou_diagnose_mobile_screen, and save overrides with livou_update_mobile_calibration. To teach or repair a step-by-step flow (for now on Shopee: uploading a video, or reading post performance), begin with livou_start_phone_flow, report each step with livou_report_phone_flow_step, then save with livou_save_phone_flow.'
+              ? ' To calibrate TikTok/Shopee/Instagram/Facebook UI selectors live without redeploying: inspect recent errors with livou_get_mobile_calibration, read the phone screen with mobile_list_elements_on_screen, dry-run candidate patterns with livou_diagnose_mobile_screen, and save overrides with livou_update_mobile_calibration. To teach or repair a step-by-step flow (uploading a video on any platform, or reading Shopee post performance), begin with livou_start_phone_flow, report each step with livou_report_phone_flow_step, then save with livou_save_phone_flow.'
               : ''
             const deviceHint = serials.length === 1
               ? `Delegated Android device serial: ${JSON.stringify(serials[0])}.`

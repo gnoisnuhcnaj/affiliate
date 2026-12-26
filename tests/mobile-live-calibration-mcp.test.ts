@@ -598,6 +598,9 @@ describe('end-to-end live calibration via /api/agent-mcp/native & connector poll
         flows: [
           { platform: 'shopee', kind: 'upload_post', versions: [], run: null },
           { platform: 'shopee', kind: 'read_metrics', versions: [], run: null },
+          { platform: 'tiktok', kind: 'upload_post', versions: [], run: null },
+          { platform: 'instagram', kind: 'upload_post', versions: [], run: null },
+          { platform: 'facebook', kind: 'upload_post', versions: [], run: null },
         ],
       })
       expect(await flowsOf('PRIVATEHP')).toMatchObject({

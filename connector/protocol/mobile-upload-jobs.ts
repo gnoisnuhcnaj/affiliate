@@ -50,6 +50,8 @@ export type ClaimedMobileUploadJob = z.infer<typeof claimedMobileUploadJobSchema
 
 export const deviceTelemetryItemSchema = z.strictObject({
   serial: serialSchema,
+  /** Known once the phone allowed this PC; replaces the placeholder it was first listed with. */
+  name: z.string().trim().min(1).max(100).optional(),
   batteryPercent: z.number().int().min(0).max(100).nullable().optional(),
   freeStorageMb: z.number().int().min(0).max(10_000_000).nullable().optional(),
   screenLocked: z.boolean().nullable().optional(),
