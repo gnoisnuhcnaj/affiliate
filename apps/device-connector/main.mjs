@@ -24,6 +24,7 @@ import { createMobileFlowRunner, createUploadFlowPreparer } from '../../connecto
 import { createMobileUploadJobsClient, createMultiDeviceUploadScheduler } from '../../connector/core/mobile-upload-scheduler.ts'
 import { checkAndApplyConnectorUpdate } from '../../connector/core/connector-auto-updater.ts'
 import { createConnectorLink, waitForApproval } from '../../connector/core/connector-link.ts'
+import { drawTrayIcon, TRAY_ICON_SIZE } from '../../connector/core/tray-icon.ts'
 import { addWaitingPhones, parseUsbPhones } from '../../connector/core/usb-phones.ts'
 import { cachedAdb, installAdb } from './managed-adb.mjs'
 
@@ -1290,11 +1291,7 @@ if (!app.requestSingleInstanceLock()) app.quit()
 else app.whenReady().then(async () => {
   if (process.platform !== 'win32') throw new Error('Connector ini hanya untuk Windows')
   await secureDirectory()
-  const pixels = Buffer.alloc(16 * 16 * 4)
-  for (let y = 2; y < 14; y++) for (let x = 4; x < 12; x++) {
-    if (x === 4 || x === 11 || y === 2 || y === 13) pixels.set([90, 90, 90, 255], (y * 16 + x) * 4)
-  }
-  const icon = nativeImage.createFromBitmap(pixels, { width: 16, height: 16, scaleFactor: 1 })
+  const icon = nativeImage.createFromBitmap(drawTrayIcon(), { width: TRAY_ICON_SIZE, height: TRAY_ICON_SIZE, scaleFactor: 2 })
   tray = new Tray(icon); updateTray()
   if (nativeControlMode && app.isPackaged) scheduleConnectorAutoUpdate(45_000)
   // Only a PC with nothing saved is new. One whose saved connection cannot be read right now is not.

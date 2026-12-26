@@ -415,6 +415,7 @@ export function createMultiDeviceUploadScheduler(options: {
   const accountCheckIntervalMs = options.accountCheckIntervalMs ?? 30_000
   const clock = options.now ?? Date.now
   const inFlightBySerial = new Map<string, Promise<void>>()
+  const uploadingSerials = new Set<string>()
   const lastMetricsPollBySerial = new Map<string, number>()
   const lastAccountCheckPollBySerial = new Map<string, number>()
   let lastOnlineCount = 0
@@ -424,9 +425,10 @@ export function createMultiDeviceUploadScheduler(options: {
     if (!options.onStatusChange) return
     const active = inFlightBySerial.size
     if (active > 0) {
-      options.onStatusChange(
-        `Auto upload aktif · ${active} HP mengunggah (${lastOnlineCount} HP online)`,
-      )
+      // A phone is also busy while its accounts or views are read; that is not a post going out.
+      const doing =
+        uploadingSerials.size > 0 ? `${uploadingSerials.size} HP mengunggah` : `${active} HP sedang dicek`
+      options.onStatusChange(`Auto upload aktif · ${doing} (${lastOnlineCount} HP online)`)
     } else if (lastOnlineCount > 0) {
       options.onStatusChange(
         `Auto upload aktif · menunggu jadwal (${lastOnlineCount} HP online)`,
@@ -471,6 +473,7 @@ export function createMultiDeviceUploadScheduler(options: {
   }
 
   async function executeClaimedJob(job: ClaimedMobileUploadJob, signal?: AbortSignal): Promise<void> {
+    uploadingSerials.add(job.deviceSerial)
     let staged: StagedJobMedia | null = null
     let checkpointedPublishing = false
     let renewInFlight = false
@@ -711,6 +714,7 @@ export function createMultiDeviceUploadScheduler(options: {
       if (staged) {
         await staged.cleanup().catch(() => {})
       }
+      uploadingSerials.delete(job.deviceSerial)
       inFlightBySerial.delete(job.deviceSerial)
       emitStatus()
     }

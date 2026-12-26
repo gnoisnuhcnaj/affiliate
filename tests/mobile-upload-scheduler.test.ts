@@ -515,10 +515,12 @@ describe('multi-HP parallel & per-HP serial execution scheduler', () => {
     const routedFetch = createRoutedFetch(db, media, () => nowMs)
     const fakeAdb = createFakeAdb()
     const origin = 'https://affiliate.livougroup.com'
+    const statuses: string[] = []
     const scheduler = createMultiDeviceUploadScheduler({
       jobsClient: createMobileUploadJobsClient({ origin, credential: env.token, fetch: routedFetch }),
       mediaStager: createMobileMediaStager({ origin, credential: env.token, stagingRoot, runAdb: fakeAdb.runAdb, fetch: routedFetch }),
       renewIntervalMs: 0,
+      onStatusChange: (status) => statuses.push(status),
       listDevices: async () => [{ id: env.serialA, name: 'HP Kantor A', state: 'online' }],
       uploadDriver: async (claimed) => ({
         outcome: 'published',
@@ -531,6 +533,7 @@ describe('multi-HP parallel & per-HP serial execution scheduler', () => {
 
     const [stage] = await db.select().from(autoScheduleStages).where(eq(autoScheduleStages.id, stageId))
     expect(stage).toMatchObject({ status: 'completed', failureCode: null })
+    expect(statuses).toContain('Auto upload aktif · 1 HP mengunggah (1 HP online)')
     // Always an absolute path, so the dash can never be read as an option.
     const folders = fakeAdb.commands.filter((cmd) => cmd.some((part) => part.includes(stageId)))
     expect(folders.length).toBeGreaterThan(0)
