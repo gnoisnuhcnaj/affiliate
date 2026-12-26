@@ -134,3 +134,4 @@ Indeks seluruh keputusan arsitektur **Affiliate LivouGroup** (`ADR-0001` sampai 
 | [ADR-0094](0094-register-content-menjadwalkan-sekaligus.md) | Register Content menyimpan sekaligus menjadwalkan, dan jalur link per platform | Diterima |
 | [ADR-0095](0095-gaya-panel-kartu-ios-di-primitif-ui.md) | Gaya panel kartu iOS ditaruh di primitif UI | Diterima |
 | [ADR-0096](0096-isi-tab-overview-workspace.md) | Isi tab Overview di Workspace: perlu dikerjakan, platform, dan performa | Diterima |
+| [ADR-0099](0099-performa-dibanding-umur-yang-sama.md) | Performa konten dibandingkan di umur yang sama, per akun | Diterima |

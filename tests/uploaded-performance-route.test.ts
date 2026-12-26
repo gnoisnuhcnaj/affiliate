@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextResponse } from 'next/server'
-import { accounts, contents, unggahans } from '@/db/schema'
+import { accounts, contents, unggahanMetrics, unggahans } from '@/db/schema'
 import { createTestDb } from './helpers/test-db'
 
 const state = vi.hoisted(() => ({ db: null as unknown, allowed: true, asked: [] as unknown[][] }))
@@ -12,6 +12,7 @@ vi.mock('@/lib/api-auth-middleware', () => ({
   },
 }))
 
+import { GET as GET_CHECKPOINTS } from '@/app/api/uploaded/performance/checkpoints/route'
 import { GET } from '@/app/api/uploaded/performance/route'
 
 const get = (query: string) => GET(new Request(`http://localhost/api/uploaded/performance${query}`))
@@ -46,5 +47,24 @@ describe('GET /api/uploaded/performance', () => {
 
   it('requires a contentId', async () => {
     expect((await get('')).status).toBe(400)
+  })
+})
+
+describe('GET /api/uploaded/performance/checkpoints', () => {
+  it('returns the numbers per age, measured by a machine and never by a typed-in sales figure', async () => {
+    const at = (days: number) => new Date(Date.now() - 10 * 86_400_000 + days * 86_400_000).toISOString()
+    const db = state.db as Awaited<ReturnType<typeof createTestDb>>
+    await db.insert(unggahans).values({
+      id: 'recent', contentId: 'c2', platform: 'instagram', socialAccountId: 'a', linkUpload: 'https://x', uploadedAt: at(0),
+    })
+    await db.insert(unggahanMetrics).values([
+      { id: 'm1', unggahanId: 'recent', metrics: { views: 50 }, source: 'agent', measuredAt: at(1) },
+      { id: 'm2', unggahanId: 'recent', metrics: { views: 700 }, source: 'agent', measuredAt: at(6.5) },
+      { id: 'm3', unggahanId: 'recent', metrics: { views: 50, sales: 2 }, source: 'manual', measuredAt: at(7) },
+    ])
+    const { posts } = (await (await GET_CHECKPOINTS()).json()) as { posts: { id: string; checkpoints: unknown }[] }
+    expect(posts.find((post) => post.id === 'recent')?.checkpoints).toEqual({ 1: { views: 50 }, 7: { views: 700 } })
+    state.allowed = false
+    expect((await GET_CHECKPOINTS()).status).toBe(403)
   })
 })

@@ -39,7 +39,8 @@ const TEST_MAX_WAIT_MS = 30 * 60_000
 export const BROKEN_AFTER_FAILURES = 3
 /** Every miss makes an upload fall back to the built-in steps, so it is flagged sooner. */
 export const UPLOAD_BROKEN_AFTER_FAILURES = 2
-const READ_MAX_AGE_MS = 30 * DAY_MS
+/** Two days past the 30-day comparison on Uploaded, so a phone that was off can still catch up. */
+const READ_MAX_AGE_MS = 32 * DAY_MS
 const READ_FRESH_AGE_MS = 7 * DAY_MS
 const READ_FRESH_EVERY_MS = 6 * HOUR_MS
 const READ_OLDER_EVERY_MS = DAY_MS

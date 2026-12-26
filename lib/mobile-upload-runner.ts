@@ -2442,6 +2442,9 @@ const METRICS_SYNC_TIKTOK_UNCARTED_ATTEMPT_MS = 30 * 60_000
 const METRICS_SYNC_RECENT_MAX_AGE_MS = 7 * 24 * 60 * 60_000
 const METRICS_SYNC_RECENT_STALE_MS = 6 * 60 * 60_000
 const METRICS_SYNC_RECENT_ATTEMPT_MS = 60 * 60_000
+/** After the first week once a day is enough, up to the 30-day comparison on Uploaded (ADR-0099). */
+const METRICS_SYNC_OLDER_MAX_AGE_MS = 32 * 24 * 60 * 60_000
+const METRICS_SYNC_OLDER_STALE_MS = 24 * 60 * 60_000
 
 /**
  * Selects read-only post metrics sync tasks for idle Android phones on this bridge.
@@ -2668,6 +2671,12 @@ export async function pollDueMobileMetricsSync(
       sinceAttemptMs >= METRICS_SYNC_RECENT_ATTEMPT_MS
     ) {
       priority = 2
+    } else if (
+      ageMs <= METRICS_SYNC_OLDER_MAX_AGE_MS &&
+      staleMs >= METRICS_SYNC_OLDER_STALE_MS &&
+      sinceAttemptMs >= METRICS_SYNC_RECENT_ATTEMPT_MS
+    ) {
+      priority = 3
     }
 
     if (priority === null) continue

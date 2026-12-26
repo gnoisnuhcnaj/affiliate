@@ -328,6 +328,24 @@ describe('running a live flow', () => {
     expect(await pollDueMobileMetricsSync(db, scope, ['SERIALA'], clock)).toHaveLength(1)
   })
 
+  it('keeps reading older posts once a day until the 30-day comparison is in', async () => {
+    const daysAgo = (days: number) => new Date(NOW - days * 24 * HOUR).toISOString()
+    await db.insert(accounts).values({ id: 'acc-tt', platform: 'tiktok', username: 'sliceoflivou' })
+    await db.insert(unggahans).values({
+      id: 'u-tt', contentId: 'c-hp-a-0', platform: 'tiktok', socialAccountId: 'acc-tt', cartConfirmed: true,
+      linkUpload: 'https://www.tiktok.com/@sliceoflivou/video/1', uploadedAt: daysAgo(20), latestMeasuredAt: daysAgo(0.5),
+    })
+    const due = async (change: Partial<typeof unggahans.$inferInsert>) => {
+      // Start every case with nothing waiting; a claimed reading stays queued until it reports back.
+      const idle = { lastSyncAttemptAt: null, lastSyncStatus: null, refreshStatus: 'idle' }
+      await db.update(unggahans).set({ ...idle, ...change }).where(eq(unggahans.id, 'u-tt'))
+      return pollDueMobileMetricsSync(db, { workspaceId: WS, bridgeId: BRIDGE, generation: 1 }, ['SERIALA'], NOW)
+    }
+    expect(await due({})).toEqual([])
+    expect(await due({ latestMeasuredAt: daysAgo(1.1) })).toHaveLength(1)
+    expect(await due({ latestMeasuredAt: daysAgo(1.1), uploadedAt: daysAgo(40) })).toEqual([])
+  })
+
   it('drops the result of a claim that is no longer valid and closes tests that went silent', async () => {
     const saved = await calibrate()
     const scope = { workspaceId: WS, bridgeId: BRIDGE, generation: 1 }
