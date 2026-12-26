@@ -198,12 +198,14 @@ export function CardOverlay({ photo, now }: { photo: ContentItem; now: Date | nu
  * carry only a bare thumbnail, which is why it looked like a different thing.
  */
 export function ContentCardMedia({ photo, now }: { photo: ContentItem; now: Date | null }) {
+  // A reel has no photo at all: its only media is the video.
+  const cover = photo.filename || photo.videoFilename || ''
   return (
     <>
-      {/* A carousel's cover may be a video — render it as one. */}
-      {mediaKindFor(photo.filename) === 'video' ? (
+      {/* A carousel's cover may be a video too — render it as one. */}
+      {mediaKindFor(cover) === 'video' ? (
         <video
-          src={mediaProxyUrl(photo.filename)}
+          src={mediaProxyUrl(cover)}
           muted
           playsInline
           preload="metadata"
@@ -213,7 +215,7 @@ export function ContentCardMedia({ photo, now }: { photo: ContentItem; now: Date
       ) : (
         /* eslint-disable-next-line @next/next/no-img-element */
         <img
-          src={mediaProxyUrl(photo.filename)}
+          src={mediaProxyUrl(cover)}
           alt="Foto produk"
           loading="lazy"
           decoding="async"
