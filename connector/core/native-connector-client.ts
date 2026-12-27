@@ -4,6 +4,16 @@ import { nativeSessionSchema, nativeClaimSchema, nativeCatalogDigest, nativeProo
 
 const bridgeCredentialSchema = z.string().regex(/^wbridge_([A-Za-z0-9_-]{21})_[A-Za-z0-9_-]{43}$/)
 
+/** The website could not be reached or was briefly unavailable. The runner only lets this through
+ * while nothing has been dispatched, so asking again later is always safe.
+ */
+export class NativeLinkError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options)
+    this.name = 'NativeLinkError'
+  }
+}
+
 function trustedEndpoint(value: string): URL {
   const endpoint = new URL(value)
   if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) throw new Error('Trusted HTTPS connector endpoint required')
@@ -14,22 +24,30 @@ function createNativeHttp(endpoint: URL, credential: string, send: typeof fetch)
   return async function post<T>(body: unknown, schema: z.ZodType<T>, signal: AbortSignal): Promise<T> {
     signal.throwIfAborted()
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(15_000)])
-    const response = await send(endpoint, { method: 'POST', redirect: 'error', credentials: 'omit', cache: 'no-store', signal: deadline, headers: { Authorization: `Bearer ${credential}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-    if (!response.ok || !response.body) { await response.body?.cancel(); throw new Error(`Native connector request rejected (HTTP ${response.status})`) }
+    const lost = (cause: unknown) => {
+      signal.throwIfAborted()
+      return new NativeLinkError('Native connector request failed', { cause })
+    }
+    const response = await send(endpoint, { method: 'POST', redirect: 'error', credentials: 'omit', cache: 'no-store', signal: deadline, headers: { Authorization: `Bearer ${credential}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch((error: unknown) => { throw lost(error) })
+    if (!response.ok || !response.body) {
+      await response.body?.cancel()
+      const message = `Native connector request rejected (HTTP ${response.status})`
+      throw response.status >= 500 || response.status === 429 ? new NativeLinkError(message) : new Error(message)
+    }
     const reader = response.body.getReader(), chunks: Uint8Array[] = []
     const abort = () => { void reader.cancel().catch(() => {}) }
     deadline.addEventListener('abort', abort, { once: true })
     let size = 0
     try {
       for (;;) {
-        deadline.throwIfAborted()
-        const part = await reader.read()
+        if (deadline.aborted) throw lost(deadline.reason)
+        const part = await reader.read().catch((error: unknown) => { throw lost(error) })
         if (part.done) break
         size += part.value.byteLength
         if (size > 16 * 1024 * 1024) throw new Error('Native connector response exceeds budget')
         chunks.push(part.value)
       }
-      deadline.throwIfAborted()
+      if (deadline.aborted) throw lost(deadline.reason)
       return schema.parse(JSON.parse(Buffer.concat(chunks).toString('utf8')))
     } finally { deadline.removeEventListener('abort', abort); await reader.cancel().catch(() => {}); reader.releaseLock() }
   }

@@ -137,14 +137,31 @@ export function createNativeControlAuthorizer(
   }
 }
 
+/** A claim ends after two minutes, and the connector stops its command with it. */
+const LOCK_LIMIT_MS = 150_000
+const lockFile = (directory: string) => path.join(directory, 'native-host.lock')
+
+/** True while the previous command may still be running. A lock that outlived every possible command
+ * is removed (ADR-0103): what happened to that command stays unknown and it is never repeated, but
+ * nothing is left on the phone that a new command could collide with.
+ */
+export async function isNativeHostLocked(directory: string, now = Date.now()): Promise<boolean> {
+  try {
+    const info = await lstat(lockFile(directory))
+    // Abs: a computer clock that was set back must not hold the lock for as long as it was wrong.
+    if (!info.isFile() || Math.abs(now - info.mtimeMs) < LOCK_LIMIT_MS) return true
+    await unlink(lockFile(directory))
+    return false
+  } catch (error) { return (error as NodeJS.ErrnoException).code !== 'ENOENT' }
+}
+
 /** Host-wide lock because native tools and batches can affect more than one device.
- * A crash or uncertain outcome leaves the file for operator reconciliation; a dead PID is not
- * proof that the previous native action did not happen, so stale locks are never cleared here.
- * Only a normally completed execution removes the lock.
+ * A crash or uncertain outcome leaves the file, because a dead PID does not prove that the previous
+ * action did not happen. Only a completed execution or `isNativeHostLocked` removes it.
  */
 export function createNativeHostLock(directory: string) {
   if (!path.isAbsolute(directory)) throw new Error('Absolute native control directory required')
-  const filename = path.join(directory, 'native-host.lock')
+  const filename = lockFile(directory)
   return async function lock(): Promise<() => Promise<void>> {
     await mkdir(directory, { recursive: true, mode: 0o700 })
     const info = await lstat(directory)

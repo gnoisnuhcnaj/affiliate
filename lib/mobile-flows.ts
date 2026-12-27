@@ -181,19 +181,36 @@ const SUGGESTED_UPLOAD_STEPS: Record<MobileMcpPlatform, readonly MobileFlowStep[
       optional: true,
       action: { do: 'tap', target: ['exact:Unggah', 'exact:Upload', 'exact:Album'] },
     },
-    { id: 'pilih-video', title: 'Pilih video', action: { do: 'pick_media' } },
+    { id: 'tab-video', title: 'Pilih tab Video', action: { do: 'tap', target: ['exact:Videos', 'exact:Video'] } },
+    // The "All" tab sometimes lists photos only. A duration label is something no photo has.
+    {
+      id: 'pilih-video',
+      title: 'Pilih video',
+      action: { do: 'pick_media', target: ['com.ss.android.ugc.trill:id/gzq'] },
+    },
     {
       id: 'lanjut-galeri',
       title: 'Lanjut dari galeri',
       action: {
         do: 'tap',
-        target: ['com.ss.android.ugc.trill:id/q5b', 'com.ss.android.ugc.trill:id/q5i', 'exact:Berikutnya', 'exact:Next'],
+        target: ['com.ss.android.ugc.trill:id/q5a', 'com.ss.android.ugc.trill:id/q5b', 'exact:Berikutnya', 'exact:Next'],
       },
+    },
+    {
+      id: 'tunggu-edit',
+      title: 'Tunggu halaman edit terbuka',
+      action: { do: 'wait_for', target: ['com.ss.android.ugc.trill:id/q5k'], timeoutMs: 20_000 },
+    },
+    // TikTok may lay a stranger's song over the sound of the video.
+    {
+      id: 'hapus-musik',
+      title: 'Hapus musik otomatis dari TikTok',
+      optional: true,
+      action: { do: 'tap', target: ['com.ss.android.ugc.trill:id/e9_'] },
     },
     {
       id: 'lanjut-edit',
       title: 'Lanjut dari edit video',
-      optional: true,
       action: { do: 'tap', target: ['com.ss.android.ugc.trill:id/q5k', 'exact:Berikutnya', 'exact:Next'] },
     },
     {
@@ -217,13 +234,28 @@ const SUGGESTED_UPLOAD_STEPS: Record<MobileMcpPlatform, readonly MobileFlowStep[
         target: ['com.instagram.android:id/action_bar_left_button', 'com.instagram.android:id/creation_tab'],
       },
     },
+    // Instagram asks this after every upload that stopped halfway, a test included.
+    {
+      id: 'mulai-baru',
+      title: 'Mulai video baru bila ditawari draf lama',
+      optional: true,
+      action: { do: 'tap', target: ['exact:Start new video', 'exact:Mulai video baru'] },
+    },
     {
       id: 'mode-reel',
       title: 'Pilih Reel',
-      optional: true,
       action: { do: 'tap', target: ['com.instagram.android:id/cam_dest_clips', 'exact:Reel'] },
     },
-    { id: 'pilih-video', title: 'Pilih video', action: { do: 'pick_media' } },
+    {
+      id: 'pilih-video',
+      title: 'Pilih video',
+      action: { do: 'pick_media', target: ['com.instagram.android:id/gallery_grid_item_label'] },
+    },
+    {
+      id: 'tunggu-edit',
+      title: 'Tunggu halaman edit terbuka',
+      action: { do: 'wait_for', target: ['com.instagram.android:id/clips_right_action_button'], timeoutMs: 20_000 },
+    },
     {
       id: 'lanjut-edit',
       title: 'Lanjut dari edit video',

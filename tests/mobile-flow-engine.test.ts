@@ -254,6 +254,8 @@ describe('upload flow rules', () => {
       ...UPLOAD,
     ]
     expect(problems(tap('exact:Posting'), 'upload_post')[0]).toMatch(/tidak boleh menekan tombol "posting"/)
+    // Sits next to "Next" in TikTok's editor and goes public at once.
+    expect(problems(tap('exact:Your Story'), 'upload_post')[0]).toMatch(/tidak boleh menekan tombol "your story"/)
     expect(problems(tap(`${COMPOSER}/btn_post`), 'upload_post')[0]).toMatch(/"post"/)
     expect(problems(tap('exact:Simpan'), 'upload_post')).toEqual([])
     expect(problems([...UPLOAD.slice(0, 6), { ...READ_VIEWS }, UPLOAD[6]], 'upload_post')[0]).toMatch(

@@ -4,6 +4,7 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult, type Tool } from '@modelcontextprotocol/sdk/types.js'
 import { readAuthJson } from '@/lib/auth/request-security'
 import type { AuthorizeNativeMobileCall, NativeMobileCall, NativeMobileMcp } from '@/connector/core/mobile-mcp-native'
+import { NativeOutcomeError } from './native-queued-transport'
 import type { NativeToolGuard } from './native-tap-guard'
 
 export interface NativeLocalToolHandler<Principal> {
@@ -74,7 +75,8 @@ export async function handleNativeMobileMcp<Principal>(request: Request, depende
       )
       if (refusal) return { isError: true, content: [{ type: 'text' as const, text: refusal }] }
       return await transportFor(extra.requestId).callTool(message.params.name, args, authorize, extra.signal)
-    } catch {
+    } catch (error) {
+      if (error instanceof NativeOutcomeError) return { isError: true, content: [{ type: 'text' as const, text: error.message }] }
       // Do not echo native paths, secrets or ambiguous transport errors. Never retry a tool call here.
       return { isError: true, content: [{ type: 'text' as const, text: 'Native mobile command unavailable; inspect execution status before retrying' }] }
     }

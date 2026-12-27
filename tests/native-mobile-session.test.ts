@@ -2,7 +2,7 @@ import path from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { NativeMobileMcp } from '@/connector/core/mobile-mcp-native'
 import { nativeCatalogDigest, nativeValueDigest } from '@/connector/protocol/native-mobile-session'
-import { createNativeConnectorClient, createNativeControlClient } from '@/connector/core/native-connector-client'
+import { NativeLinkError, createNativeConnectorClient, createNativeControlClient } from '@/connector/core/native-connector-client'
 import { handleNativeConnectorRequest } from '@/lib/agent-mcp/native-connector-http'
 import { runNativeConnectorOnce } from '@/connector/core/native-connector-runner'
 import type { CommandReceipt } from '@/connector/core/command-store'
@@ -93,13 +93,46 @@ it('checks host resources before dispatch checkpoint and does not let resource v
   expect(command.arguments.path).toBe('approved.apk')
 })
 
+it('hands over a finished result again when the website restarts, without repeating the action', async () => {
+  const f = fixture()
+  f.services.complete.mockRejectedValueOnce(new Error('Restarting')).mockRejectedValueOnce(new Error('Restarting'))
+  await expect(runNativeConnectorOnce(session, { ...f.deps, resendDelayMs: 1 })).resolves.toEqual({ status: 'acknowledged' })
+  expect(f.services.complete).toHaveBeenCalledTimes(3)
+  expect(f.deps.transport.callTool).toHaveBeenCalledOnce()
+  expect(f.release).toHaveBeenCalledOnce()
+})
+
+it('reports an unreachable website as a link problem only while nothing reached the phone', async () => {
+  const f = fixture()
+  f.services.poll.mockRejectedValueOnce(new Error('Restarting'))
+  await expect(runNativeConnectorOnce(session, f.deps)).rejects.toBeInstanceOf(NativeLinkError)
+  f.services.checkpoint.mockRejectedValueOnce(new Error('Restarting'))
+  await expect(runNativeConnectorOnce(session, f.deps)).rejects.toBeInstanceOf(NativeLinkError)
+  expect(f.events).not.toContain('native-dispatch')
+
+  // Gone for the whole lease: the phone has acted, so this must not look like a harmless retry.
+  const lost = fixture()
+  lost.services.complete.mockRejectedValue(new Error('Down'))
+  const until = Date.now() + 40
+  const failure = await runNativeConnectorOnce(session, { ...lost.deps, resendDelayMs: 1, now: () => Date.now() < until ? Date.now() : Date.parse(session.expiresAt) }).catch((error: unknown) => error)
+  expect(failure).toBeInstanceOf(Error)
+  expect(failure).not.toBeInstanceOf(NativeLinkError)
+  expect(lost.release).not.toHaveBeenCalled()
+  expect(lost.deps.transport.callTool).toHaveBeenCalledOnce()
+
+  const offline = createNativeConnectorClient({ endpoint: 'https://example.test/private-native', credential: 'synthetic', binding: scope, fetch: async () => { throw new TypeError('fetch failed') } })
+  await expect(offline.registerCatalog(tools, new AbortController().signal)).rejects.toBeInstanceOf(NativeLinkError)
+  const revoked = createNativeConnectorClient({ endpoint: 'https://example.test/private-native', credential: 'synthetic', binding: scope, fetch: async () => new Response(null, { status: 401 }) })
+  await expect(revoked.registerCatalog(tools, new AbortController().signal)).rejects.not.toBeInstanceOf(NativeLinkError)
+})
+
 it('retains receipt and mutex on lost completion instead of replaying a native action', async () => {
   const f = fixture()
-  f.services.complete.mockRejectedValueOnce(new Error('ACK unavailable'))
-  await expect(runNativeConnectorOnce(session, f.deps)).rejects.toThrow()
+  const deps = { ...f.deps, client: { ...f.client, complete: vi.fn(async () => { throw new Error('ACK refused') }) } }
+  await expect(runNativeConnectorOnce(session, deps)).rejects.toThrow(/ACK refused/)
   expect(f.receipt()).toMatchObject({ status: 'started' })
   expect(f.release).not.toHaveBeenCalled()
-  await expect(runNativeConnectorOnce(session, f.deps)).rejects.toThrow(/replay/)
+  await expect(runNativeConnectorOnce(session, deps)).rejects.toThrow(/replay/)
   expect(f.deps.transport.callTool).toHaveBeenCalledOnce()
 })
 

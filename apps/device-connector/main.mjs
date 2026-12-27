@@ -9,8 +9,8 @@ import { promisify } from 'node:util'
 import { z } from 'zod'
 import { MobileMcpReadOnly } from '../../connector/core/mobile-mcp.ts'
 import { NativeMobileMcp } from '../../connector/core/mobile-mcp-native.ts'
-import { createNativeControlClient } from '../../connector/core/native-connector-client.ts'
-import { createNativeControlAuthorizer, createNativeControlRunner, createNativeHostLock } from '../../connector/core/native-control-host.ts'
+import { NativeLinkError, createNativeControlClient } from '../../connector/core/native-connector-client.ts'
+import { createNativeControlAuthorizer, createNativeControlRunner, createNativeHostLock, isNativeHostLocked } from '../../connector/core/native-control-host.ts'
 import { FileCommandStore } from '../../connector/core/command-store.ts'
 import { ConnectorFailure, connectorDiagnostic, listOnlinePhysicalAdbSerials, summarizeAdbInventory } from '../../connector/core/diagnostics.ts'
 import { recoverRead } from '../../connector/core/read-recovery.ts'
@@ -516,7 +516,7 @@ async function nativeStatusTick() {
   } catch (error) {
     if (!stopping && !state.signal.aborted) {
       status = connectorDiagnostic(error).message
-      await stop(false)
+      await stop(uploadsRunning())
       if (!stopping && !(typeof manualPaused === 'boolean' && manualPaused) && typeof schedulePlugAndPlayWatch === 'function') {
         schedulePlugAndPlayWatch(5000)
       }
@@ -526,6 +526,13 @@ async function nativeStatusTick() {
   if (nativeStatus === state && !stopping) state.timer = setTimeout(() => { void nativeStatusTick() }, delay)
 }
 
+/** A phone in the middle of an upload finishes it before the connection is rebuilt. */
+function uploadsRunning() {
+  return (autoUploadScheduler?.activeSerials().length ?? 0) > 0
+}
+
+let websiteMisses = 0
+
 async function nativeTick() {
   if (!nativeRunner || stopping) return
   active = nativeRunner.runOnce(nativeAbort.signal)
@@ -533,6 +540,7 @@ async function nativeTick() {
   try {
     const report = await active
     delay = report.delay
+    websiteMisses = 0
     if (!stopping) {
       if (report.status === 'acknowledged') {
         status = 'Siap otomatis · Kontrol Agent aktif · perintah selesai'
@@ -547,10 +555,22 @@ async function nativeTick() {
       }
     }
   } catch (error) {
-    // Unknown/aborted native outcomes stop the loop; receipts and the host lock stay for reconciliation.
+    // The website is restarting or the network dropped, and nothing reached the phone. Rebuilding the
+    // connection would only cut off uploads, so do that when it takes longer than half a minute.
+    if (!stopping && error instanceof NativeLinkError && (uploadsRunning() || ++websiteMisses <= 6)) {
+      if (!status.includes('mengunggah')) {
+        status = 'Menunggu website · akan mencoba lagi'
+        updateTray()
+      }
+      nativeTimer = setTimeout(() => { void nativeTick() }, 5000)
+      return
+    }
+    // Any other failure may have left a command unconfirmed. Its lock keeps the phone alone until that
+    // command must have ended; it is never repeated.
     if (!stopping) {
+      websiteMisses = 0
       status = connectorDiagnostic(error).message
-      await stop(false)
+      await stop(uploadsRunning())
       if (!stopping && !(typeof manualPaused === 'boolean' && manualPaused) && typeof schedulePlugAndPlayWatch === 'function') {
         schedulePlugAndPlayWatch(5000)
       }
@@ -565,7 +585,7 @@ async function startNativeControl() {
   if (typeof manualPaused === 'boolean') manualPaused = false
   // Release the status-only reporter before the native transport takes over; pairing is unchanged.
   if (runner) await stop()
-  if (active) return
+  if (active || await waitForPreviousCommand()) return
   if (!safeStorage.isEncryptionAvailable()) throw new Error('DPAPI tidak tersedia')
   const saved = await createInventoryCredentialStore(root, safeStorage).load()
   if (!saved) {
@@ -1021,13 +1041,12 @@ async function runConnectorAutoUpdate(interactive) {
   const bundlePath = path.join(app.getAppPath(), bundleDirName, 'main.cjs')
   const runtimeManifestPath = path.join(app.getAppPath(), bundleDirName, 'runtime-manifest.json')
   const stateFilePath = path.join(root, 'connector-update-state.json')
-  const lockPath = path.join(root, 'native-control', 'native-host.lock')
+  const isLocked = () => isNativeHostLocked(path.join(root, 'native-control'))
 
   const isConnectorIdle = async () => {
     if (stopping || readyForExit || (!interactive && operationBusy)) return false
     if ((autoUploadScheduler?.activeSerials().length ?? 0) > 0) return false
-    const lockExists = await lstat(lockPath).then(() => true, (err) => err?.code !== 'ENOENT')
-    return !lockExists
+    return !(await isLocked())
   }
 
   connectorUpdateInFlight = true
@@ -1042,8 +1061,7 @@ async function runConnectorAutoUpdate(interactive) {
       prepareForSwap: async () => {
         manualPaused = true
         await stop(true)
-        const lockExists = await lstat(lockPath).then(() => true, (err) => err?.code !== 'ENOENT')
-        if (lockExists) {
+        if (await isLocked()) {
           manualPaused = false
           schedulePlugAndPlayWatch(5000)
           return false
@@ -1109,9 +1127,7 @@ async function recoverWedgedAdbServer(adbPath, error) {
   if (nativeRunner || nativeMcp || (autoUploadScheduler?.activeSerials().length ?? 0) > 0) return false
   const now = Date.now()
   if (now - lastAdbRecoveryAt < 60_000) return false
-  const lockPath = path.join(root, 'native-control', 'native-host.lock')
-  const lockExists = await lstat(lockPath).then(() => true, (err) => err?.code !== 'ENOENT')
-  if (lockExists) return false
+  if (await isNativeHostLocked(path.join(root, 'native-control'))) return false
   lastAdbRecoveryAt = now
   try {
     await exec(adbPath, ['kill-server'], { shell: false, windowsHide: true, timeout: 6000, maxBuffer: 8192 }).catch(() => {})
@@ -1162,6 +1178,15 @@ function schedulePlugAndPlayWatch(delayMs = 5000, clearManualPause = false) {
   }, delayMs)
 }
 
+/** After a crash or a lost confirmation: hold back until the last command must have ended, then go on. */
+async function waitForPreviousCommand() {
+  if (!(await isNativeHostLocked(path.join(root, 'native-control')))) return false
+  status = 'Menunggu perintah terakhir berakhir · lanjut otomatis'
+  updateTray()
+  schedulePlugAndPlayWatch(5000)
+  return true
+}
+
 async function plugAndPlayWatchTick() {
   if (!nativeControlMode || manualPaused || stopping || nativeRunner || nativeMcp) return
   if (operationBusy) {
@@ -1190,13 +1215,7 @@ async function plugAndPlayWatchTick() {
   if (autoAvailable() && !saved.autoResumeAdbHash) {
     await changeAutoResume(true).catch(() => {})
   }
-  const lockPath = path.join(root, 'native-control', 'native-host.lock')
-  const lockExists = await lstat(lockPath).then(() => true, (err) => err?.code !== 'ENOENT')
-  if (lockExists) {
-    status = 'Kunci sesi sebelumnya tertahan · periksa HP terlebih dahulu'
-    updateTray()
-    return
-  }
+  if (await waitForPreviousCommand()) return
   let onlineSerials = []
   let usbOutput = ''
   try {
@@ -1248,10 +1267,7 @@ async function plugAndPlayWatchTick() {
   } catch (error) {
     await stop(false)
     status = connectorDiagnostic(error).message
-    const lockAfterError = await lstat(lockPath).then(() => true, (err) => err?.code !== 'ENOENT')
-    if (!lockAfterError && !manualPaused && !stopping) {
-      schedulePlugAndPlayWatch(5000)
-    }
+    if (!manualPaused && !stopping) schedulePlugAndPlayWatch(5000)
   } finally {
     operationBusy = false
     updateTray()

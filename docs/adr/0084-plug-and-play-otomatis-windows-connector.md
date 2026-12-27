@@ -3,6 +3,7 @@
 - **Status:** Diterima
 - **Tanggal:** 2026-12-05
 - **Mengubah sebagian:** ADR-0070, ADR-0074, ADR-0078
+- **Diubah sebagian oleh:** [ADR-0103](0103-pulih-sendiri-setelah-perintah-hp-tidak-pasti.md) (kunci host tidak lagi menunggu operator)
 
 ## Konteks
 

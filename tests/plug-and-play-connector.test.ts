@@ -1,4 +1,4 @@
-import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { runInNewContext } from 'node:vm'
@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { listOnlinePhysicalAdbSerials } from '@/connector/core/diagnostics'
 import { createInventoryCredentialStore } from '@/connector/core/inventory-credential-store'
 import { createSharedNativeMcp, type SharedNativeMcpSource } from '@/connector/core/mobile-platform-uploader'
+import { isNativeHostLocked } from '@/connector/core/native-control-host'
 import {
   agentDelegations,
   iamApplications,
@@ -133,6 +134,7 @@ async function createPlugAndPlayHost(options: {
   nativeControlMode?: boolean
   autoAvailable?: boolean
   createLock?: boolean
+  lockAgeMs?: number
   adbOutput?: string | 'throw'
   startError?: Error
 } = {}) {
@@ -158,7 +160,9 @@ async function createPlugAndPlayHost(options: {
   if (options.createLock) {
     const nativeDir = path.join(root, 'native-control')
     await mkdir(nativeDir, { recursive: true })
-    await writeFile(path.join(nativeDir, 'native-host.lock'), JSON.stringify({ pid: 9999 }))
+    const lock = path.join(nativeDir, 'native-host.lock')
+    await writeFile(lock, JSON.stringify({ pid: 9999 }))
+    if (options.lockAgeMs) await utimes(lock, new Date(), new Date(Date.now() - options.lockAgeMs))
   }
 
   let currentAdbOutput: string | 'throw' = options.adbOutput ?? `List of devices attached\n${SELECTED_SERIAL} device model:SM_S901E\n`
@@ -187,6 +191,7 @@ async function createPlugAndPlayHost(options: {
     path,
     root,
     lstat,
+    isNativeHostLocked,
     safeStorage,
     createInventoryCredentialStore,
     listOnlinePhysicalAdbSerials,
@@ -276,13 +281,30 @@ describe('ADR-0084 — Plug-and-Play USB watcher in apps/device-connector/main.m
     expect(h.context.operationBusy).toBe(false)
   })
 
-  it('halts fail-closed without running ADB or auto-starting when native-host.lock is present', async () => {
+  it('leaves the phone alone while a command from before a crash may still run, then starts by itself', async () => {
     const h = await createPlugAndPlayHost({ createLock: true })
     await h.plugAndPlayWatchTick()
     expect(h.exec).not.toHaveBeenCalled()
     expect(h.startNativeControl).not.toHaveBeenCalled()
-    expect(h.timers).toHaveLength(0)
-    expect(h.context.status).toContain('Kunci sesi sebelumnya tertahan')
+    expect(h.context.status).toContain('Menunggu perintah terakhir berakhir')
+    // Looks again on its own; nobody has to delete a file.
+    expect(h.timers).toHaveLength(1)
+
+    const later = await createPlugAndPlayHost({ createLock: true, lockAgeMs: 3 * 60_000 })
+    await later.plugAndPlayWatchTick()
+    expect(later.startNativeControl).toHaveBeenCalledOnce()
+  })
+
+  it('tries again after a failed start, also when that start left a lock behind', async () => {
+    const h = await createPlugAndPlayHost({ startError: new Error('MCP belum siap') })
+    h.startNativeControl.mockImplementationOnce(async () => {
+      await mkdir(path.join(h.root, 'native-control'), { recursive: true })
+      await writeFile(path.join(h.root, 'native-control', 'native-host.lock'), '')
+      throw new Error('MCP belum siap')
+    })
+    await h.plugAndPlayWatchTick()
+    expect(h.context.status).toBe('MCP belum siap')
+    expect(h.timers).toHaveLength(1)
   })
 
   it('halts fail-closed when saved ADB binary hash no longer matches', async () => {

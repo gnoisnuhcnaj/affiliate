@@ -1,6 +1,7 @@
+import { setTimeout as wait } from 'node:timers/promises'
 import type { NativeMobileMcp } from './mobile-mcp-native'
 import type { NativeMobileClaim } from '../protocol/native-mobile-session'
-import type { NativeConnectorClient } from './native-connector-client'
+import { NativeLinkError, type NativeConnectorClient } from './native-connector-client'
 import type { CommandStore } from './command-store'
 import { executeNativeMobileCommand } from './native-mobile-executor'
 import { assertNativeSession, nativeCatalogDigest, nativeValueDigest, nativeClaimProof, type NativeMobileSession } from '../protocol/native-mobile-session'
@@ -16,6 +17,8 @@ export async function runNativeConnectorOnce(session: NativeMobileSession, deps:
   authorizeResources(claim: NativeMobileClaim, signal: AbortSignal): Promise<void>
   signal: AbortSignal
   now?: () => number
+  /** Pause between attempts to hand over a finished result. */
+  resendDelayMs?: number
 }): Promise<{ status: 'idle' | 'acknowledged' }> {
   const now = deps.now ?? Date.now
   const bound = structuredClone(session)
@@ -45,7 +48,17 @@ export async function runNativeConnectorOnce(session: NativeMobileSession, deps:
       await deps.client.checkpoint(proof, signal)
       ensureLive()
     },
-    acknowledge: async result => { ensureLive(); await deps.client.complete(proof, result, signal) },
+    // The website may be restarting right now. Handing over the same result again is safe, because the
+    // server keeps the first one; the phone action itself is never repeated.
+    acknowledge: async result => {
+      for (;;) {
+        ensureLive()
+        try { return void await deps.client.complete(proof, result, signal) } catch (error) {
+          if (!(error instanceof NativeLinkError)) throw error
+          await wait(deps.resendDelayMs ?? 2_000, undefined, { signal })
+        }
+      }
+    },
   })
   return { status: 'acknowledged' }
 }

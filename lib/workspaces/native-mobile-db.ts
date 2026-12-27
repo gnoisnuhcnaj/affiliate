@@ -1,6 +1,6 @@
 import 'server-only'
 import { createHash, randomBytes } from 'node:crypto'
-import { and, eq, inArray, sql, asc } from 'drizzle-orm'
+import { and, eq, inArray, lt, sql, asc } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { CallToolResultSchema, type Tool, type CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import type { DbConnection } from '@/db'
@@ -23,6 +23,8 @@ const idPattern = /^[A-Za-z0-9_-]{1,100}$/
 const NATIVE_SESSION_TTL_MS = 24 * 60 * 60_000
 /** A request whose answer got lost is sent again within this time; later it is a new request. */
 const RETRY_WINDOW_MS = 150_000
+/** The caller stops waiting after two minutes. A tap carried out later would hit another screen. */
+const QUEUE_LIMIT_MS = 100_000
 /** Looking twice does no harm, while an old answer shows a screen that is no longer there. */
 const isRead = (command: Command) => /^mobile_(?:get|list)_|^mobile_take_screenshot$/.test(command.name)
 
@@ -99,16 +101,17 @@ export function createNativeDbOperations(options: NativeDbOptions) {
     await authority(tx, proof.session, job)
     return job
   }
+  /** True while a command may still be running. Once its lease has ended the connector has stopped it,
+   * so an outcome nobody confirmed stays on record as `unknown` without holding up what comes next.
+   */
   async function expireActive(tx: DbConnection) {
     const active = await tx.select({ job: jobs }).from(jobs).innerJoin(sessions, and(eq(sessions.id, jobs.sessionId), eq(sessions.workspaceId, jobs.workspaceId)))
-      .where(and(eq(sessions.bridgeId, scope.bridgeId), eq(jobs.workspaceId, scope.workspaceId), inArray(jobs.status, ['claimed','dispatch_authorized','unknown'])))
+      .where(and(eq(sessions.bridgeId, scope.bridgeId), eq(jobs.workspaceId, scope.workspaceId), inArray(jobs.status, ['claimed','dispatch_authorized'])))
     let blocked = false
     for (const { job } of active) {
-      if (job.status === 'unknown') { blocked = true; continue }
       if (!(Date.parse(job.leaseExpiresAt ?? '') > now())) {
         const status = job.status === 'dispatch_authorized' ? 'unknown' : 'cancelled'
         await tx.update(jobs).set({ status }).where(eq(jobs.id, job.id))
-        if (status === 'unknown') blocked = true
       } else blocked = true
     }
     return blocked
@@ -161,12 +164,22 @@ export function createNativeDbOperations(options: NativeDbOptions) {
         return { id: created.id, status: created.status, operationId: created.operationId }
       })
     },
+    /** Takes back a command nobody waits for any more. False once the connector may have started it. */
+    async withdraw(supplied: NativeMobileSession, operationId: string): Promise<boolean> {
+      const session = nativeSessionSchema.parse(supplied)
+      sameScope(session)
+      return locked(async tx => {
+        const withdrawn = await tx.update(jobs).set({ status: 'cancelled' }).where(and(eq(jobs.workspaceId, scope.workspaceId), eq(jobs.sessionId, session.sessionId), eq(jobs.operationId, operationId), eq(jobs.status, 'queued'))).returning()
+        return withdrawn.length > 0
+      })
+    },
     async poll(binding: NativeConnectorBinding, supplied: NativeMobileSession): Promise<NativeMobileClaim | null> {
       sameScope(binding)
       const session = nativeSessionSchema.parse(supplied)
       return locked(async tx => {
         await loadSession(tx, session)
         if (await expireActive(tx)) return null
+        await tx.update(jobs).set({ status: 'cancelled' }).where(and(eq(jobs.workspaceId, scope.workspaceId), eq(jobs.sessionId, session.sessionId), eq(jobs.status, 'queued'), lt(jobs.createdAt, new Date(now() - QUEUE_LIMIT_MS).toISOString())))
         const [job] = await tx.select().from(jobs).where(and(eq(jobs.workspaceId, scope.workspaceId), eq(jobs.sessionId, session.sessionId), eq(jobs.status, 'queued'))).orderBy(asc(jobs.createdAt), asc(jobs.id)).limit(1)
         if (!job) return null
         if (!(Date.parse(job.expiresAt) > now())) { await tx.update(jobs).set({ status: 'cancelled' }).where(eq(jobs.id, job.id)); return null }
