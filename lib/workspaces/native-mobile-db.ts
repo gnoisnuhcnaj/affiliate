@@ -21,6 +21,10 @@ export interface NativeAdmission {
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 const idPattern = /^[A-Za-z0-9_-]{1,100}$/
 const NATIVE_SESSION_TTL_MS = 24 * 60 * 60_000
+/** A request whose answer got lost is sent again within this time; later it is a new request. */
+const RETRY_WINDOW_MS = 150_000
+/** Looking twice does no harm, while an old answer shows a screen that is no longer there. */
+const isRead = (command: Command) => /^mobile_(?:get|list)_|^mobile_take_screenshot$/.test(command.name)
 
 /** Internal persistence operations. The caller must wrap EVERY operation in its authenticated,
  * restricted-role workspace/bridge transaction. authorize rechecks durable user authority at
@@ -143,13 +147,18 @@ export function createNativeDbOperations(options: NativeDbOptions) {
         const tools = nativeCatalogSchema.parse(JSON.parse(decryptSecret(row.catalogEncrypted)))
         if (nativeCatalogDigest(tools) !== session.catalogDigest || !tools.some(tool => tool.name === command.name)) throw new Error('Native tool is not in the bound catalog')
         await options.authorize(tx, { operationId, session, command, authority: authorityBinding }, now())
-        const [prior] = await tx.select().from(jobs).where(and(eq(jobs.workspaceId, scope.workspaceId), eq(jobs.sessionId, session.sessionId), eq(jobs.operationId, operationId)))
-        if (prior) {
-          if (prior.digest !== digest || nativeValueDigest(JSON.parse(decryptSecret(prior.authorityEncrypted))) !== authorityDigest) throw new Error('Native operation already bound differently')
-          return { id: prior.id, status: prior.status }
+        // Some clients count their requests from the start again without opening a new session. The
+        // same number then stands for another request, which gets an operation of its own.
+        const used = await tx.select().from(jobs).where(and(eq(jobs.workspaceId, scope.workspaceId), eq(jobs.sessionId, session.sessionId), sql`(${jobs.operationId} = ${operationId} or starts_with(${jobs.operationId}, ${`${operationId}-r`}))`))
+        const nameOf = (reuse: number) => reuse === 0 ? operationId : `${operationId}-r${reuse}`
+        const prior = used.find(job => job.operationId === nameOf(used.length - 1))
+        const isRetry = prior && prior.digest === digest && now() - Date.parse(prior.createdAt) < RETRY_WINDOW_MS && !(isRead(command) && prior.status === 'completed')
+        if (isRetry) {
+          if (nativeValueDigest(JSON.parse(decryptSecret(prior.authorityEncrypted))) !== authorityDigest) throw new Error('Native operation already bound differently')
+          return { id: prior.id, status: prior.status, operationId: prior.operationId }
         }
-        const [created] = await tx.insert(jobs).values({ id: nanoid(), workspaceId: scope.workspaceId, sessionId: session.sessionId, operationId, digest, commandEncrypted: encryptSecret(JSON.stringify(command)), authorityEncrypted: encryptSecret(JSON.stringify(authorityBinding)), expiresAt: session.expiresAt }).returning()
-        return { id: created.id, status: created.status }
+        const [created] = await tx.insert(jobs).values({ id: nanoid(), workspaceId: scope.workspaceId, sessionId: session.sessionId, operationId: nameOf(used.length), createdAt: new Date(now()).toISOString(), digest, commandEncrypted: encryptSecret(JSON.stringify(command)), authorityEncrypted: encryptSecret(JSON.stringify(authorityBinding)), expiresAt: session.expiresAt }).returning()
+        return { id: created.id, status: created.status, operationId: created.operationId }
       })
     },
     async poll(binding: NativeConnectorBinding, supplied: NativeMobileSession): Promise<NativeMobileClaim | null> {

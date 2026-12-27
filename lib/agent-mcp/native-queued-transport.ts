@@ -44,7 +44,7 @@ export function createNativeQueuedTransport(options: {
       const queued = await options.operations.enqueue(operationId, { name, arguments: input })
       for (;;) {
         active.throwIfAborted()
-        const state = await options.operations.readResult(operationId)
+        const state = await options.operations.readResult(queued.operationId)
         active.throwIfAborted()
         if (!state || state.id !== queued.id) throw new Error('Native operation identity changed; do not replay')
         if (['completed', 'failed'].includes(state.status) && state.result) {

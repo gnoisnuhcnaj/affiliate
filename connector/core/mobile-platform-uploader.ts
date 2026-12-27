@@ -1258,8 +1258,10 @@ async function openProfileTab(phone: {
   exactOnly?: boolean
   /** How often the app is opened before giving up. */
   attempts: number
-  /** Whether this screen already is the profile page, for apps that reopen where they were left. */
-  isProfile: (elements: readonly ScreenElement[]) => boolean
+  /** Whether this screen names the active account, so the profile page has loaded. */
+  showsAccount: (elements: readonly ScreenElement[]) => boolean
+  /** Whether a screen without tabs may already be the profile page; apps reopen where they were left. */
+  canStartOnProfile: boolean
   read: () => Promise<ScreenElement[]>
   tap: (element: ScreenElement) => Promise<boolean>
   back: () => Promise<void>
@@ -1275,13 +1277,19 @@ async function openProfileTab(phone: {
         await phone.settle()
       }
       elements = await phone.read()
+      // Android's own bars list notifications, and "1 person you follow" is not a profile tab.
+      if (isAppScreenUnread(elements)) continue
       const tab = findProfileTab(elements, phone.platform, phone.calibration, phone.exactOnly)
       if (tab) {
         if (!(await phone.tap(tab))) return { opened: false, elements }
-        await phone.settle()
-        return { opened: true, elements: await phone.read() }
+        for (let load = 0; load < 2; load += 1) {
+          await phone.settle()
+          elements = await phone.read()
+          if (phone.showsAccount(elements)) break
+        }
+        return { opened: true, elements }
       }
-      if (phone.isProfile(elements)) return { opened: true, elements }
+      if (phone.canStartOnProfile && phone.showsAccount(elements)) return { opened: true, elements }
       // A locked phone or a login page has no tabs either; looking longer will not change that.
       if (detectScreenLocked(elements) || detectLoginWall(elements, [])) return { opened: false, elements }
     }
@@ -1916,7 +1924,8 @@ export function createDefaultMobileMcpUploadDriver(
       calibration,
       exactOnly: true,
       attempts: 2,
-      isProfile: (list) => job.platform === 'shopee' && extractShopeeProfileHandle(list, calibration) !== null,
+      showsAccount: (list) => activeHandle(list) !== null,
+      canStartOnProfile: job.platform === 'shopee',
       read,
       tap: async (element) => !(await tapElement(job.deviceSerial, element, signal)).isError,
       back: async () => {
@@ -4867,14 +4876,24 @@ export function createDefaultDeviceAccountChecker(
   return async (check, signal) => {
     signal?.throwIfAborted()
     const calibration = options?.getCalibration?.()
-    const appsRes = await invokeTool(check.deviceSerial, 'mobile_list_apps', {}, signal)
+    const listApps = () => invokeTool(check.deviceSerial, 'mobile_list_apps', {}, signal)
+    let appsRes = await listApps()
+    for (let retry = 0; retry < 2 && appsRes.isError; retry += 1) {
+      // Right after the app on the PC restarts, or behind a playing video, the first answers can
+      // fail. From the home screen a moment later the same question works.
+      await invokeTool(check.deviceSerial, 'mobile_press_button', { button: 'HOME' }, signal).catch(() => {})
+      if (stepDelayMs > 0) await delay(Math.max(stepDelayMs, 5000), signal)
+      appsRes = await listApps()
+    }
     if (appsRes.isError) {
+      const reason = sanitizeErrorMessage(new Error(extractResultText(appsRes)), 'HP tidak menjawab')
       return check.platforms.map((platform) => ({
         platform,
-        appInstalled: false,
+        // Unknown, which is not the same as missing.
+        appInstalled: true,
         loginState: 'check_failed',
         activeHandle: null,
-        statusMessage: 'Gagal memeriksa daftar aplikasi di HP',
+        statusMessage: `Gagal memeriksa daftar aplikasi di HP: ${reason}`.slice(0, 300),
       }))
     }
 
@@ -4927,9 +4946,12 @@ export function createDefaultDeviceAccountChecker(
           const { opened, elements } = await openProfileTab({
             platform,
             calibration,
+            // Facebook has no tab of that exact name everywhere; the others do.
+            exactOnly: platform !== 'facebook',
             attempts: platform === 'shopee' ? 2 : 1,
             // Away from its profile page Shopee shows other people's names, such as a live host's.
-            isProfile: (list) =>
+            canStartOnProfile: true,
+            showsAccount: (list) =>
               platform === 'shopee'
                 ? extractShopeeProfileHandle(list, calibration) !== null
                 : extractActiveProfileHandle(list, platform, calibration) !== null,
@@ -4990,7 +5012,9 @@ export function createDefaultDeviceAccountChecker(
             continue
           }
           if (!handle && isAppScreenUnread(elements)) throw new Error('Layar aplikasi tidak terbaca')
-          if (!opened && platform === 'shopee') throw new Error('Tab Saya di Shopee tidak ditemukan')
+          if (platform === 'shopee' && !handle) {
+            throw new Error(opened ? 'Nama akun di tab Saya Shopee tidak terbaca' : 'Tab Saya di Shopee tidak ditemukan')
+          }
 
           results.push({
             platform,

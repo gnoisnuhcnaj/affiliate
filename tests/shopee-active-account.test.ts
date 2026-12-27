@@ -17,7 +17,9 @@ afterEach(() => {
 const at = (x: number, y: number) => ({ x, y, width: 100, height: 60 })
 const DUMP_ERROR =
   'failed to dump UI from device: failed to get view tree dump: no XML content found in uiautomator dump'
+/** As read from the phone: notifications sit in Android's bar, and one even contains "you". */
 const systemBars = [
+  { type: 'ImageView', label: 'TikTok notification: 1 person you follow', coordinates: at(346, 1) },
   { type: 'ImageView', label: 'Back', identifier: 'com.android.systemui:id/back', coordinates: at(723, 2214) },
   { type: 'ImageView', label: 'Home', identifier: 'com.android.systemui:id/home', coordinates: at(420, 2214) },
 ]
@@ -74,6 +76,31 @@ describe('reading the active Shopee account', () => {
     expect(results).toMatchObject([{ platform: 'shopee', loginState: 'logged_in', activeHandle: '@sliceoflivou' }])
     // One BACK is known to be safe; nothing inside the stream is ever tapped.
     expect(phone.seen).toEqual(['back'])
+  })
+
+  it.each([1, 2, 3])('asks again when the list of apps fails %i times', async (failures) => {
+    const phone = shopee({ live: 'unread', username: 'sliceoflivou' })
+    let asked = 0
+    const invoke: MobileToolInvoker = async (serial, tool, args, signal) => {
+      if (tool === 'mobile_list_apps' && asked++ < failures) {
+        return { isError: true, content: [{ type: 'text', text: 'device offline' }] }
+      }
+      return phone.invoke(serial, tool, args, signal)
+    }
+    const check = createDefaultDeviceAccountChecker(invoke, { stepDelayMs: 0 })
+    const [result] = await check({ deviceId: 'd', deviceName: 'A30', deviceSerial: 'S', platforms: ['shopee'], reason: 'manual' })
+    expect(result).toMatchObject(
+      failures < 3
+        ? { loginState: 'logged_in', activeHandle: '@sliceoflivou' }
+        : { loginState: 'check_failed', appInstalled: true, statusMessage: 'Gagal memeriksa daftar aplikasi di HP: device offline' },
+    )
+  })
+
+  it('says so when Saya opened but shows no name, instead of calling it fine', async () => {
+    const phone = shopee({ live: 'unread', username: null })
+    const check = createDefaultDeviceAccountChecker(phone.invoke, { stepDelayMs: 0 })
+    const [result] = await check({ deviceId: 'd', deviceName: 'A30', deviceSerial: 'S', platforms: ['shopee'], reason: 'manual' })
+    expect(result).toMatchObject({ loginState: 'check_failed', statusMessage: 'Nama akun di tab Saya Shopee tidak terbaca' })
   })
 
   it('never takes the name of a live host for the account', async () => {

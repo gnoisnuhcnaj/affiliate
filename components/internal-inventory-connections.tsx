@@ -587,7 +587,9 @@ export function InternalInventoryConnections({
     .filter((device) => {
       const phone = { ...device, platformStates: platformStatesByDevice[device.id] ?? [] }
       const known = device.state === 'unauthorized' || deviceCheckMetaByDevice[device.id] !== undefined
-      return known && isPhonePluggedIn(phone, now) && phoneNeedsSetup(phone)
+      // Accounts are only assigned to a phone that worked before; a failed check is not a new phone.
+      const inUse = device.state !== 'unauthorized' && (platformSlotsByDevice[device.id]?.length ?? 0) > 0
+      return known && !inUse && isPhonePluggedIn(phone, now) && phoneNeedsSetup(phone)
     })
 
   const allTargets: DeviceDetailTarget[] = []

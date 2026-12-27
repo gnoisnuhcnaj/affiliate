@@ -888,8 +888,10 @@ async function attachAutoUploadToSharedMcp(sharedNative, saved, origin, _workspa
         }),
       captureFallbackScreenshot: captureFailureScreenshot,
       onStatusChange: (nextStatus) => {
-        if (!stopping && autoUploadScheduler === candidate && nextStatus.includes('mengunggah')) {
-          status = `Siap otomatis · ${nextStatus}`
+        // Every change, so "mengunggah" also goes away again once the phone is done.
+        const next = `Siap otomatis · ${nextStatus}`
+        if (!stopping && autoUploadScheduler === candidate && status !== next) {
+          status = next
           updateTray()
         }
       },

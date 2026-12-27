@@ -349,4 +349,33 @@ describe('InternalInventoryConnections Wadah Grup & DeviceDetailSheet UI', () =>
       }),
     )
   })
+
+  it('offers setup for a new phone, not for one in use whose last check failed', async () => {
+    const now = new Date().toISOString()
+    const failed = [{ platform: 'tiktok', appInstalled: true, loginState: 'check_failed', activeHandle: null, checkedAt: now }]
+    const slot: DevicePlatformAccountSlotView = {
+      deviceId: 'dipakai', deviceName: 'dipakai', deviceState: 'device', deviceLastSeenAt: now, bridgeId, bridgeName: 'PC', bridgeRevoked: false,
+      platform: 'tiktok', slotNumber: 1, accountId: 'a1', accountUsername: 'sliceoflivou', accountPersona: null,
+      sessionStatus: 'error', detectedHandle: null, statusMessage: null, verifiedAt: null, createdAt: now, updatedAt: now,
+    }
+    const phone = (id: string) => ({ id, name: id, state: 'device', lastSeenAt: now })
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/connections')) {
+        return Response.json({ installerVersion: '1.0.0', connections: [{ id: bridgeId, name: 'PC', paired: true, pairingExpiresAt: null, lastSeenAt: now, revokedAt: null, devices: [phone('dipakai'), phone('baru')] }] })
+      }
+      if (url.includes('/device-slots')) {
+        return Response.json({
+          maxSlotsPerDevice: 2, slotsByDevice: {}, identities: [], platformAccounts: [], deviceHealthByDevice: {},
+          platformSlotsByDevice: { dipakai: [slot] },
+          platformStatesByDevice: { dipakai: failed, baru: failed },
+          deviceCheckMetaByDevice: { dipakai: { deviceId: 'dipakai', accountsCheckedAt: now }, baru: { deviceId: 'baru', accountsCheckedAt: now } },
+        })
+      }
+      return Response.json({})
+    }))
+    render(<InternalInventoryConnections />)
+    expect(await screen.findByText('baru belum selesai disiapkan.')).toBeTruthy()
+    expect(screen.queryByText('dipakai belum selesai disiapkan.')).toBeNull()
+  })
 })

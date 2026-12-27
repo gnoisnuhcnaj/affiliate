@@ -123,6 +123,7 @@ Indeks seluruh keputusan arsitektur **Affiliate LivouGroup** (`ADR-0001` sampai 
 | [ADR-0098](0098-alur-upload-hasil-kalibrasi-agent.md) | Alur upload HP diajarkan agent, tombol Posting tetap milik aplikasi | Diterima |
 | [ADR-0100](0100-menghubungkan-pc-dan-hp-tanpa-langkah-teknis.md) | Menghubungkan PC dan HP tanpa langkah teknis: persetujuan di browser, panduan HP yang mengecek sendiri, satu aplikasi lengkap | Diterima |
 | [ADR-0101](0101-tidak-posting-bila-akun-aktif-tidak-terbaca.md) | Tidak posting bila akun aktif tidak terbaca, keluar dari siaran Live Shopee dengan satu BACK, dan produk Shopee dicari bersama mereknya | Diterima |
+| [ADR-0102](0102-nomor-permintaan-mcp-bisa-dipakai-ulang.md) | Nomor permintaan MCP bisa dipakai ulang: perintah berbeda tidak ditolak, jawaban lama tidak dipakai untuk membaca layar | Diterima |
 | [ADR-0090](0090-snapshot-gambar-frame-diskusi-ke-object-storage.md) | Snapshot Gambar Dasar Lampiran Frame Diskusi ke Object Storage | Diterima |
 
 ## 7. Infrastruktur & Lingkungan
