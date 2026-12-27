@@ -190,6 +190,13 @@ describe('DeviceFlowPanel', () => {
       expect(screen.getByText(/Tombol Posting terkunci/)).toBeTruthy()
     })
 
+    it('says what the phone is asking, so somebody can answer it there', async () => {
+      const message = 'Menunggu jawaban di layar HP: "Izinkan TikTok merekam audio?"'
+      await show({ ...upload, run: run({ mode: 'test', steps: [{ id: 'buat', title: 'Buat video', status: 'running', message }] }) })
+      expect(screen.getByText('Butuh jawaban')).toBeTruthy()
+      expect(screen.getByText(/Izinkan TikTok merekam audio\?" Setelah dijawab, ujinya lanjut sendiri/)).toBeTruthy()
+    })
+
     it('shows the last screen and asks before a flow may publish', async () => {
       await show({
         ...upload,

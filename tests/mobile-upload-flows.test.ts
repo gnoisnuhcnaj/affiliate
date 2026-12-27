@@ -150,7 +150,7 @@ beforeEach(async () => {
 })
 
 /** One tick of the real connector code against a pretend phone. */
-async function tick(phone = shopeePhone(), serial = 'SERIALA') {
+async function tick(phone = shopeePhone(), serial = 'SERIALA', permissionWaitMs = 5000) {
   const staged: string[] = []
   const cleaned: string[] = []
   const screenshots: string[] = []
@@ -199,6 +199,7 @@ async function tick(phone = shopeePhone(), serial = 'SERIALA') {
       prepareUploadWithFlow: createUploadFlowPreparer(phone.invoke, {
         stepDelayMs: 0,
         findTimeoutMs: 0,
+        permissionWaitMs,
         captureFailureScreenshot,
       }),
     }),
@@ -328,6 +329,54 @@ describe('a phone nobody calibrated before', () => {
     })
     const third = await startFlowCalibration(db, { ...SCOPE, deviceId: 'hp-c' }, 'Claude', clock)
     expect(third.steps[0].action).toMatchObject({ target: ['exact:Mulai Rekam', 'exact:Rekam Cerita Toko'] })
+  })
+
+  describe('when Android asks for a permission', () => {
+    /** The question covers the app until somebody answers it on the phone. */
+    function askingPhone(answeredAfterLooks: number) {
+      const phone = shopeePhone()
+      const { invoke } = phone
+      let looks = 0
+      return Object.assign(phone, {
+        invoke: (async (serial, tool, args, signal) => {
+          const covered = phone.current === 'gallery' && looks < answeredAfterLooks
+          if (!covered || tool !== 'mobile_list_elements_on_screen') return invoke(serial, tool, args, signal)
+          looks += 1
+          const dialog = createFakePhone({
+            start: 'ask',
+            screens: {
+              ask: [
+                { text: 'Izinkan Shopee mengakses foto?', id: 'com.android.permissioncontroller:id/permission_message' },
+                { text: 'Izinkan semua', id: 'com.android.permissioncontroller:id/permission_allow_all_button', type: 'Button' },
+                { text: 'Jangan izinkan', id: 'com.android.permissioncontroller:id/permission_deny_button', type: 'Button' },
+              ],
+            },
+          })
+          return dialog.invoke(serial, tool, args, signal)
+        }) as typeof invoke,
+      })
+    }
+
+    it('waits for the owner and then goes on by itself, without ever answering', async () => {
+      await learnAndTest()
+      await tryFlow(db, NEW, { actor: 'Rina' }, clock)
+      const phone = askingPhone(3)
+      await tick(phone, 'SERIALB')
+      expect((await newFlow()).run?.status).toBe('passed')
+      expect(phone.tapped.join()).not.toContain('permission')
+    })
+
+    it('says what to answer when nobody does, and does not blame the steps', async () => {
+      await learnAndTest()
+      const { runId } = await tryFlow(db, NEW, { actor: 'Rina' }, clock)
+      const phone = askingPhone(Infinity)
+      await tick(phone, 'SERIALB', 0)
+      const run = await getFlowRun(db, WS, runId, clock)
+      expect(run.status).toBe('failed')
+      expect(run.message).toBe('HP menunggu jawaban Anda: "Izinkan Shopee mengakses foto?" Jawab di layar HP, lalu coba lagi')
+      expect(run.failureScreen).toBeNull()
+      expect(phone.tapped.join()).not.toContain('permission')
+    })
   })
 
   it('blames the phone, not the steps, when nobody is signed in', async () => {

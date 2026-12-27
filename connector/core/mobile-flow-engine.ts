@@ -8,6 +8,7 @@ import {
   FLOW_KIND_LABELS,
   MAX_FAILURE_SCREEN,
   MIN_CAPTION_MATCH_LENGTH,
+  WAITING_FOR_PERSON,
   resourceIdName,
   type ClaimedReadRun,
   type FlowMetrics,
@@ -82,6 +83,8 @@ interface FlowEngineOptions {
   stepDelayMs?: number
   /** How long a tap or read keeps looking for its element. */
   findTimeoutMs?: number
+  /** How long a person gets to answer a permission question on the phone. */
+  permissionWaitMs?: number
   getCalibration?: () => MobileCalibrationConfig | undefined
   captureFailureScreenshot?: (serial: string) => Promise<CapturedFailureScreenshot | undefined>
 }
@@ -104,6 +107,14 @@ class FlowStepError extends Error {}
 class FlowDeviceError extends Error {}
 
 type NumberPosition = NonNullable<Extract<MobileFlowAction, { do: 'read' }>['number']>
+
+/** What Android asks on top of the app, e.g. "Izinkan TikTok merekam audio?". Only the owner may answer. */
+function readPermissionQuestion(elements: readonly ScreenElement[]): string | null {
+  const asked = elements.filter(({ identifier }) => /:id\/permission_(?:message|allow|deny)/.test(identifier))
+  if (asked.length === 0) return null
+  const message = asked.find(({ identifier }) => identifier.includes(':id/permission_message'))
+  return (message?.text || message?.label || 'Izin aplikasi').trim().slice(0, 150)
+}
 
 function matchTarget(
   elements: readonly ScreenElement[],
@@ -196,6 +207,7 @@ function captionFingerprint(value: string): string {
 function createFlowPlayer(invokeTool: MobileToolInvoker, options?: FlowEngineOptions) {
   const stepDelayMs = options?.stepDelayMs ?? 1200
   const findTimeoutMs = options?.findTimeoutMs ?? 6000
+  const permissionWaitMs = options?.permissionWaitMs ?? 120_000
 
   return async (
     run: FlowPlay,
@@ -210,6 +222,9 @@ function createFlowPlayer(invokeTool: MobileToolInvoker, options?: FlowEngineOpt
     const publishTarget = run.steps.flatMap((step) => (step.action.do === 'publish' ? step.action.target : []))
     let publishButton: ScreenElement | null = null
     let lastSeen: readonly ScreenElement[] = []
+    let currentStepId = ''
+    /** Time spent waiting for a person, which no step may lose from its own patience. */
+    let waitedMs = 0
 
     async function call(tool: string, args: Record<string, unknown>, failure: string): Promise<string> {
       const result = await invokeTool(serial, tool, args, signal)
@@ -218,7 +233,25 @@ function createFlowPlayer(invokeTool: MobileToolInvoker, options?: FlowEngineOpt
       return text
     }
 
+    /** Every new phone asks these once. The run goes on by itself as soon as somebody answers. */
     async function look(): Promise<ScreenElement[]> {
+      const askedAt = Date.now()
+      for (let asked = false; ; asked = true) {
+        const elements = await readScreen()
+        const question = readPermissionQuestion(elements)
+        if (!question) {
+          if (asked) waitedMs += Date.now() - askedAt
+          return elements
+        }
+        if (Date.now() - askedAt >= permissionWaitMs) {
+          throw new FlowDeviceError(`HP menunggu jawaban Anda: "${question}" Jawab di layar HP, lalu coba lagi`)
+        }
+        if (!asked) await notify(currentStepId, 'running', `${WAITING_FOR_PERSON} "${question}"`)
+        await delay(Math.max(stepDelayMs, 1), signal)
+      }
+    }
+
+    async function readScreen(): Promise<ScreenElement[]> {
       for (let attempt = 0; ; attempt += 1) {
         try {
           const text = await call(
@@ -246,12 +279,12 @@ function createFlowPlayer(invokeTool: MobileToolInvoker, options?: FlowEngineOpt
       timeoutMs: number,
       missing: string,
     ): Promise<T> {
-      const deadline = Date.now() + timeoutMs
+      const startedAt = Date.now() - waitedMs
       for (;;) {
         const elements = await look()
         const hit = pick(elements)
         if (hit !== null) return hit
-        if (Date.now() >= deadline) {
+        if (Date.now() - waitedMs - startedAt >= timeoutMs) {
           if (isPlatformLoginWall(elements, run.platform, calibration)) {
             throw new FlowDeviceError('Aplikasi meminta login. Masuk dulu di HP ini')
           }
@@ -521,6 +554,7 @@ function createFlowPlayer(invokeTool: MobileToolInvoker, options?: FlowEngineOpt
       }
       try {
         signal?.throwIfAborted()
+        currentStepId = step.id
         await notify(step.id, 'running', productName || undefined)
         const message = await perform(step.action, productName)
         if (stepDelayMs > 0) await delay(stepDelayMs, signal)

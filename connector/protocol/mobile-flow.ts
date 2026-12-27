@@ -114,7 +114,7 @@ const BLOCKED_TAP_PATTERNS: Record<MobileFlowKind, RegExp> = {
     /\b(?:posting|terbitkan|publish|unggah|upload|hapus|delete|remove|kirim|send|beli|checkout|bayar|pay|ikuti|follow|like|suka|simpan|save|keluar|log ?out|laporkan|report|blokir|block|edit|ubah|transfer|tarik saldo|withdraw|voucher|klaim|claim)\b/i,
   // Uploading needs "Simpan", "Upload" and "Edit" on the way; what goes public stays blocked.
   upload_post:
-    /\b(?:post|posting|terbitkan|tayangkan|publish|bagikan|share|(?:unggah|upload) sekarang|(?:mulai|go) live|your story|cerita (?:anda|kamu)|kirim|send|hapus|delete|remove|beli|checkout|bayar|pay|ikuti|follow|like|suka|keluar|log ?out|laporkan|report|blokir|block|transfer|tarik saldo|withdraw|voucher|klaim|claim)\b/i,
+    /\b(?:post|posting|terbitkan|tayangkan|publish|bagikan|share|(?:unggah|upload) sekarang|(?:mulai|go) live|your story|(?:cerita|story) (?:anda|kamu)|kirim|send|hapus|delete|remove|beli|checkout|bayar|pay|ikuti|follow|like|suka|keluar|log ?out|laporkan|report|blokir|block|transfer|tarik saldo|withdraw|voucher|klaim|claim)\b/i,
 }
 
 /** Splits `btn_likeVideo` into words so resource ids hit the same word-boundary rules as labels. */
@@ -377,6 +377,9 @@ export const reportFlowStepRequestSchema = z.strictObject({
 })
 
 export const MAX_FAILURE_SCREEN = 12_000
+
+/** Starts the note of a step that waits until somebody answers a question on the phone. */
+export const WAITING_FOR_PERSON = 'Menunggu jawaban di layar HP:'
 
 export const completeFlowRunRequestSchema = z.strictObject({
   action: z.literal('complete_flow_run'),

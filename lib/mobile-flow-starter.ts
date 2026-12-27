@@ -132,7 +132,11 @@ const SUGGESTED_UPLOAD_STEPS: Record<MobileMcpPlatform, readonly MobileFlowStep[
       id: 'buka-galeri',
       title: 'Buka galeri',
       optional: true,
-      action: { do: 'tap', target: ['exact:Unggah', 'exact:Upload', 'exact:Album'] },
+      // Newer versions show a bare thumbnail here, without any label.
+      action: {
+        do: 'tap',
+        target: ['com.ss.android.ugc.trill:id/upload_hot_area', 'exact:Unggah', 'exact:Upload', 'exact:Album'],
+      },
     },
     { id: 'tab-video', title: 'Pilih tab Video', action: { do: 'tap', target: ['exact:Videos', 'exact:Video'] } },
     // The "All" tab sometimes lists photos only. A duration label is something no photo has.
@@ -155,7 +159,13 @@ const SUGGESTED_UPLOAD_STEPS: Record<MobileMcpPlatform, readonly MobileFlowStep[
       // "Your Story" only exists here; "Next" is on the page before as well.
       action: {
         do: 'wait_for',
-        target: ['com.ss.android.ugc.trill:id/q5k', 'exact:Your Story', 'exact:Cerita Anda'],
+        target: [
+          'com.ss.android.ugc.trill:id/q5k',
+          'com.ss.android.ugc.trill:id/tv_quick_publish',
+          'exact:Your Story',
+          'exact:Story Anda',
+          'exact:Cerita Anda',
+        ],
         timeoutMs: 20_000,
       },
     },
