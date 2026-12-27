@@ -147,7 +147,8 @@ export async function checkAndApplyConnectorUpdate(
     AbortSignal.timeout(15_000),
     ...(options.signal ? [options.signal] : []),
   ])
-  const metaResponse = await send(`${origin}/api/internal-connector-update?mode=meta`, {
+  // Names the running version, because the job poll that also reports it only runs with a phone attached.
+  const metaResponse = await send(`${origin}/api/internal-connector-update?mode=meta&running=${localSha256}`, {
     method: 'GET',
     redirect: 'error',
     credentials: 'omit',
