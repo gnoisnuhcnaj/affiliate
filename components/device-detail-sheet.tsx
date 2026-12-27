@@ -1585,8 +1585,8 @@ export function DeviceDetailSheet({
             <AlertDialogHeader>
               <AlertDialogTitle>Putuskan {displayName}?</AlertDialogTitle>
               <AlertDialogDescription>
-                Perangkat akan disembunyikan dari daftar aktif dan dapat ditampilkan kembali saat
-                Anda menjalankan Periksa Koneksi bila perangkat masih tercolok.
+                HP ini disembunyikan dari daftar. Kalau tercolok lagi ke PC, tombol Pakai lagi muncul
+                di halaman Devices.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

@@ -397,6 +397,14 @@ export function InternalInventoryConnections({
     void persistPrefMutation({ action: 'hide_device', deviceId, hidden: true })
   }
 
+  const showDevice = (deviceId: string) => {
+    setPrefs((prev) => ({
+      ...prev,
+      hiddenDeviceIds: prev.hiddenDeviceIds.filter((id) => id !== deviceId),
+    }))
+    void persistPrefMutation({ action: 'hide_device', deviceId, hidden: false })
+  }
+
   const toggleConnectorOption = (
     bridgeId: string,
     patch: { agentControlEnabled?: boolean; autoAdbHeal?: boolean },
@@ -592,6 +600,11 @@ export function InternalInventoryConnections({
       return known && !inUse && isPhonePluggedIn(phone, now) && phoneNeedsSetup(phone)
     })
 
+  /** Disconnected here before, yet plugged in again: say so, or the phone seems to be missing. */
+  const returnedPhones = activeConnections
+    .flatMap((c) => c.devices)
+    .filter((device) => hiddenSet.has(device.id) && isPhonePluggedIn({ ...device, platformStates: [] }, now))
+
   const allTargets: DeviceDetailTarget[] = []
   for (const conn of activeConnections) {
     const bridgeDisplayName = prefs.computerAliases[conn.id]?.trim() || conn.name
@@ -701,6 +714,19 @@ export function InternalInventoryConnections({
                 </span>
                 <Button size="sm" onClick={() => setSetupTarget({ phoneId: id })}>
                   Lanjutkan
+                </Button>
+              </AlertDescription>
+            </Alert>
+          ))}
+          {returnedPhones.map(({ id, name }) => (
+            <Alert key={id} variant="info">
+              <Smartphone aria-hidden="true" />
+              <AlertDescription className="flex flex-wrap items-center gap-3">
+                <span className="min-w-0 flex-1">
+                  {`${prefs.deviceAliases[id]?.trim() || name} tercolok lagi, tetapi pernah Anda putuskan.`}
+                </span>
+                <Button size="sm" onClick={() => showDevice(id)}>
+                  Pakai lagi
                 </Button>
               </AlertDescription>
             </Alert>

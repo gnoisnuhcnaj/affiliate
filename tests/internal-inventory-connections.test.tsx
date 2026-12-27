@@ -118,6 +118,30 @@ it('distinguishes an unavailable workspace (503) from an empty or offline device
   expect(screen.queryByText('Belum ada Computer yang terhubung.')).toBeNull()
 })
 
+it('offers a phone that was disconnected here as soon as it is plugged in again', async () => {
+  let hiddenDeviceIds = ['device', 'unplugged']
+  const posts: unknown[] = []
+  const devices = [...row.devices, { id: 'unplugged', name: 'Laci Android', state: 'offline', lastSeenAt: row.lastSeenAt }]
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input) !== '/api/internal-inventory/preferences') return Response.json({ connections: [{ ...row, devices }] })
+    if (init?.method === 'POST') {
+      posts.push(JSON.parse(String(init.body)))
+      hiddenDeviceIds = ['unplugged']
+    }
+    return Response.json({ prefs: { computerAliases: {}, deviceAliases: {}, hiddenDeviceIds, connectorOptions: {} } })
+  }))
+  render(<InternalInventoryConnections />)
+
+  expect(await screen.findByText('Office Android tercolok lagi, tetapi pernah Anda putuskan.')).toBeTruthy()
+  expect(screen.queryByText(/Laci Android/)).toBeNull()
+  expect(screen.queryByLabelText('Detail perangkat Office Android')).toBeNull()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Pakai lagi' }))
+  expect(await screen.findByLabelText('Detail perangkat Office Android')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Pakai lagi' })).toBeNull()
+  expect(posts).toEqual([{ action: 'hide_device', deviceId: 'device', hidden: false }])
+})
+
 it('revokes via Computer Sheet -> Putuskan -> AlertDialog confirmation and refetches status after success', async () => {
   let revoked = false
   const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
