@@ -6,7 +6,7 @@ const result = { content: [{ type: 'text' as const, text: 'native result' }], st
 function fixture() {
   const operations = {
     listTools: vi.fn(async () => [tool]),
-    enqueue: vi.fn(async () => ({ id: 'job-a', status: 'queued' })),
+    enqueue: vi.fn(async () => ({ id: 'job-a', status: 'queued', operationId: 'stored-operation' })),
     readResult: vi.fn(async () => ({ id: 'job-a', status: 'completed', result })),
   }
   const operationId = vi.fn(() => 'host-supplied-operation')
@@ -19,7 +19,8 @@ it('enqueues once and reads the same durable operation until the native result e
   expect(await f.transport.callTool(tool.name, { device: 'A' }, async () => {})).toEqual(result)
   expect(f.operations.enqueue).toHaveBeenCalledExactlyOnceWith('host-supplied-operation', { name: tool.name, arguments: { device: 'A' } })
   expect(f.operationId).toHaveBeenCalledOnce()
-  expect(f.operations.readResult.mock.calls).toHaveLength(2)
+  // A reused request number is stored under a name of its own; the answer is read from there.
+  expect(f.operations.readResult.mock.calls).toEqual([['stored-operation'], ['stored-operation']])
 })
 it('does not enqueue on revoked authority and never repeats admission after an uncertain result', async () => {
   const f = fixture()
@@ -81,7 +82,7 @@ it('filters mobile_list_available_devices results on the server strictly to OAut
   const readDelegatedSerials = vi.fn(async () => ['GALAXY-A30'])
   const operations = {
     listTools: vi.fn(async () => [listTool]),
-    enqueue: vi.fn(async () => ({ id: 'job-list', status: 'queued' })),
+    enqueue: vi.fn(async () => ({ id: 'job-list', status: 'queued', operationId: 'op-list-devices' })),
     readResult: vi.fn(async () => ({ id: 'job-list', status: 'completed', result: multiPhoneResult })),
     readDelegatedSerials,
   }

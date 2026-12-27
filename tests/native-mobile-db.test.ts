@@ -102,11 +102,52 @@ it('rejects an invalid transaction scope before inserting a native catalog', asy
   await expect(unsafe.registerCatalog(scope, tools, nativeCatalogDigest(tools))).rejects.toThrow(/transaction scope/)
 })
 
-it('rejects cross-workspace/session, changed command, forged proof and bridge revocation', async () => {
+it('tells a retried request from a new one that reuses its number', async () => {
+  const f = await fixture()
+  const authority = { grantId: 'g' }
+  const finish = async (text: string) => {
+    const claim = (await f.ops.poll(scope, f.session))!
+    await f.ops.checkpoint(scope, nativeClaimProof(claim))
+    await f.ops.complete(scope, nativeClaimProof(claim), { content: [{ type: 'text', text }] })
+    return claim.command
+  }
+  const other = { ...command, arguments: { device: 'selected', path: 'other.apk' } }
+  const first = await f.ops.enqueue(f.session, 'nomor-1', command, authority)
+  await finish('pertama')
+  // The answer got lost on the way: same request, same operation, nothing is done twice.
+  expect(await f.ops.enqueue(f.session, 'nomor-1', command, authority)).toMatchObject({ id: first.id, status: 'completed' })
+
+  // Another command under the same number used to be refused, which looked like a dead phone.
+  const second = await f.ops.enqueue(f.session, 'nomor-1', other, authority)
+  expect(second.id).not.toBe(first.id)
+  expect(await finish('kedua')).toEqual(other)
+  expect(await f.ops.readResult(f.session, second.operationId, authority)).toMatchObject({ result: { content: [{ text: 'kedua' }] } })
+
+  // Much later the same tap is a new tap, not an old answer.
+  f.advance(10 * 60_000)
+  const third = await f.ops.enqueue(f.session, 'nomor-1', other, authority)
+  expect([first.id, second.id]).not.toContain(third.id)
+  expect(await finish('ketiga')).toEqual(other)
+})
+
+it('never answers a look at the phone with an old picture', async () => {
+  const f = await fixture()
+  const looks = [{ name: 'mobile_take_screenshot', inputSchema: { type: 'object' as const, properties: { device: { type: 'string' } } } }]
+  const session = await f.ops.registerCatalog(scope, looks, nativeCatalogDigest(looks))
+  const look = { name: 'mobile_take_screenshot', arguments: { device: 'selected' } }
+  const first = await f.ops.enqueue(session, 'nomor-1', look, { grantId: 'g' })
+  // Still under way: wait for it instead of asking the phone twice.
+  expect((await f.ops.enqueue(session, 'nomor-1', look, { grantId: 'g' })).id).toBe(first.id)
+  const claim = (await f.ops.poll(scope, session))!
+  await f.ops.checkpoint(scope, nativeClaimProof(claim))
+  await f.ops.complete(scope, nativeClaimProof(claim), { content: [] })
+  expect((await f.ops.enqueue(session, 'nomor-1', look, { grantId: 'g' })).id).not.toBe(first.id)
+})
+
+it('rejects cross-workspace/session, forged proof and bridge revocation', async () => {
   const f = await fixture()
   await expect(f.ops.enqueue({ ...f.session, workspaceId: 'other' }, 'one', command, {})).rejects.toThrow()
   await f.ops.enqueue(f.session, 'one', command, { grantId: 'g' })
-  await expect(f.ops.enqueue(f.session, 'one', { ...command, arguments: { path: 'changed.apk' } }, { grantId: 'g' })).rejects.toThrow()
   const claim = (await f.ops.poll(scope, f.session))!
   await expect(f.ops.checkpoint(scope, { ...nativeClaimProof(claim), claimToken: 'b'.repeat(43) })).rejects.toThrow()
   await f.db.update(workspaceBridges).set({ revokedAt: new Date().toISOString(), generation: 2 }).where(eq(workspaceBridges.id, scope.bridgeId))
