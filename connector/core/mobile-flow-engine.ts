@@ -26,6 +26,7 @@ import {
   extractResultText,
   findFirstGalleryVideo,
   findPublishButton,
+  isAppScreenUnread,
   isCameraGalleryTile,
   isPlatformLoginWall,
   isTappable,
@@ -33,8 +34,8 @@ import {
   parseCompactMetricCount,
   parseInstalledPackages,
   parseScreenElements,
+  pickProductTitle,
   POPUP_DISMISS_PATTERNS,
-  resemblesProductName,
   resolvePlatformPackages,
   resolveRolePatterns,
   sanitizeErrorMessage,
@@ -200,7 +201,8 @@ function createFlowPlayer(invokeTool: MobileToolInvoker, options?: FlowEngineOpt
           )
           const elements = parseScreenElements(text)
           if (detectScreenLocked(elements)) throw new FlowDeviceError('Layar HP terkunci')
-          return elements
+          if (attempt >= 2 || !isAppScreenUnread(elements)) return elements
+          await delay(stepDelayMs, signal)
         } catch (error) {
           const transient =
             error instanceof FlowDeviceError && TRANSIENT_UI_DUMP_ERROR_PATTERN.test(error.message)
@@ -440,16 +442,13 @@ function createFlowPlayer(invokeTool: MobileToolInvoker, options?: FlowEngineOpt
           return productName
         }
         case 'tap_product': {
-          const { element, elements } = await find(
+          const { element, title, elements } = await find(
             (list) => {
               // The search box repeats the product name; only a result may be picked.
               const results = list.filter((item) => !/edittext/i.test(item.type))
-              const wanted = productName.toLowerCase()
-              const title =
-                results.find((item) => `${item.text} ${item.label}`.toLowerCase().includes(wanted)) ??
-                results.find((item) => resemblesProductName(`${item.text} ${item.label}`, productName))
+              const title = pickProductTitle(results, productName)
               if (!title) return null
-              if (!action.target) return isTappable(title) ? { element: title, elements: list } : null
+              if (!action.target) return isTappable(title) ? { element: title, title, elements: list } : null
               const buttons = action.target
                 .map(compileCalibrationMatcher)
                 .map((matcher) =>
@@ -459,14 +458,15 @@ function createFlowPlayer(invokeTool: MobileToolInvoker, options?: FlowEngineOpt
               if (!buttons) return null
               const distance = (item: ScreenElement) => Math.abs((item.y ?? 0) - (title.y ?? 0))
               const [closest] = [...buttons].sort((a, b) => distance(a) - distance(b))
-              return { element: closest, elements: list }
+              return { element: closest, title, elements: list }
             },
             findTimeoutMs,
             `Produk "${productName}" tidak ditemukan`,
           )
           if (action.target) assertTapAllowed(element, elements)
           await tap(element)
-          return productName
+          // Shows people which shop's product was taken, not only what was asked for.
+          return (title.text || title.label).trim().slice(0, 120)
         }
         case 'publish': {
           const { element, elements } = await findOnScreen(action.target)

@@ -3,6 +3,7 @@ import { createMobileFlowRunner, createUploadFlowPreparer } from '@/connector/co
 import {
   canFlowReachPost,
   mobileFlowStepsSchemas,
+  shopeeSearchName,
   type MobileFlowKind,
   type MobileFlowPost,
   type MobileFlowStep,
@@ -77,6 +78,12 @@ describe('flow rules', () => {
     expect(problems([OPEN, { ...READ_VIEWS, action: { do: 'shell', command: 'rm' } }])).not.toEqual([])
   })
 
+  it('searches Shopee with the brand, once', () => {
+    expect(shopeeSearchName({ brand: 'LIVOU', name: 'Odette Oversized Shirt' })).toBe('LIVOU Odette Oversized Shirt')
+    expect(shopeeSearchName({ brand: 'Livou', name: 'LIVOU Odette' })).toBe('LIVOU Odette')
+    expect(shopeeSearchName({ brand: ' ', name: 'Odette' })).toBe('Odette')
+  })
+
   it('knows which posts a flow can find', () => {
     const byCaption: MobileFlowStep = { id: 'cari', title: 'Cari', action: { do: 'tap_post' } }
     expect(canFlowReachPost([OPEN], POST)).toBe(true)
@@ -132,6 +139,27 @@ describe('flow runner', () => {
     const result = await outcome
     expect(result.ok).toBe(true)
     expect(result.steps.at(-1)).toMatchObject({ id: 'simpan', status: 'skipped' })
+  })
+
+  it('looks again when only the bars of Android came back, instead of skipping a step', async () => {
+    const phone = createFakePhone({
+      screens: { home: [], post: POST_SCREEN },
+      routes: { 'url:https://id.shp.ee/abc123': 'post' },
+    })
+    let unread = 0
+    const run = createMobileFlowRunner(
+      async (serial, tool, args, signal) => {
+        if (tool === 'mobile_list_elements_on_screen' && unread++ === 0) {
+          const bar = { type: 'ImageView', label: 'Back', identifier: 'com.android.systemui:id/back', coordinates: { x: 1, y: 1, width: 9, height: 9 } }
+          return { content: [{ type: 'text', text: JSON.stringify([bar]) }] }
+        }
+        return phone.invoke(serial, tool, args, signal)
+      },
+      { stepDelayMs: 0, findTimeoutMs: 0, captureFailureScreenshot: async () => undefined },
+    )
+    const optional: MobileFlowStep = { ...READ_VIEWS, optional: true }
+    const result = await run({ platform: 'shopee', deviceName: 'HP 1', deviceSerial: 'HP1', steps: [OPEN, optional], post: POST })
+    expect(result).toMatchObject({ ok: true, metrics: { views: 1200 } })
   })
 
   it('does not blame the flow when the phone is locked or the app wants a login', async () => {

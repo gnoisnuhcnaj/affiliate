@@ -38,6 +38,7 @@ import {
   listWorkspaceDeviceAccountSlots,
 } from '@/lib/workspaces/device-account-slots'
 import { createTestDb } from './helpers/test-db'
+import { withOwnProfile } from './helpers/fake-phone'
 
 const SAMPLE_PNG_BASE64 = Buffer.from(
   '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
@@ -239,7 +240,7 @@ describe('Paket C — Auto-Switch Profile, Pop-up Guard, Humanized Micro-Jitter,
     ]
 
     const driver = createDefaultMobileMcpUploadDriver(
-      async (_serial, tool, args) => {
+      withOwnProfile(async (_serial, tool, args) => {
         if (tool === 'mobile_list_apps') {
           return { content: [{ type: 'text', text: JSON.stringify(['com.instagram.android']) }] }
         }
@@ -253,7 +254,7 @@ describe('Paket C — Auto-Switch Profile, Pop-up Guard, Humanized Micro-Jitter,
           tapCoords.push({ x: args.x as number, y: args.y as number })
         }
         return { content: [{ type: 'text', text: 'ok' }] }
-      },
+      }, 'xyz'),
       { stepDelayMs: 1, stepJitterMs: 1, random: () => 0.99 },
     )
 

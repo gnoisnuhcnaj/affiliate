@@ -12,6 +12,7 @@ import {
 import type { ClaimedMobileUploadJob } from '@/connector/protocol/mobile-upload-jobs'
 import type { MobileCalibrationConfig } from '@/connector/protocol/mobile-calibration'
 import type { StagedJobMedia } from '@/connector/core/mobile-media-transfer'
+import { withOwnProfile } from './helpers/fake-phone'
 
 function makeJob(
   platform: ClaimedMobileUploadJob['platform'],
@@ -1138,7 +1139,7 @@ describe('Galaxy A30 in-upload product cart selection & multi-platform composer 
 
     vi.useFakeTimers()
     try {
-      const driver = createDefaultMobileMcpUploadDriver(invoker, { stepDelayMs: 1, stepJitterMs: 0 })
+      const driver = createDefaultMobileMcpUploadDriver(withOwnProfile(invoker), { stepDelayMs: 1, stepJitterMs: 0 })
       let finished = false
       const promise = driver(
         makeJob('tiktok', { caption: '', productNames: [] }),
@@ -1287,7 +1288,7 @@ describe('Galaxy A30 in-upload product cart selection & multi-platform composer 
 
     vi.useFakeTimers()
     try {
-      const driver = createDefaultMobileMcpUploadDriver(invoker, { stepDelayMs: 1, stepJitterMs: 0 })
+      const driver = createDefaultMobileMcpUploadDriver(withOwnProfile(invoker), { stepDelayMs: 1, stepJitterMs: 0 })
       let finished = false
       const promise = driver(
         makeJob('shopee', { caption: '', productNames: ['Odette Oversized Shirt'] }),
@@ -1372,7 +1373,7 @@ describe('Galaxy A30 in-upload product cart selection & multi-platform composer 
 
     vi.useFakeTimers()
     try {
-      const driver = createDefaultMobileMcpUploadDriver(invoker, { stepDelayMs: 1, stepJitterMs: 0 })
+      const driver = createDefaultMobileMcpUploadDriver(withOwnProfile(invoker), { stepDelayMs: 1, stepJitterMs: 0 })
       let finished = false
       const promise = driver(
         makeJob('shopee', { caption: '', productNames: [] }),
@@ -1443,7 +1444,7 @@ describe('Galaxy A30 in-upload product cart selection & multi-platform composer 
 
     vi.useFakeTimers()
     try {
-      const driver = createDefaultMobileMcpUploadDriver(invoker, { stepDelayMs: 1, stepJitterMs: 0 })
+      const driver = createDefaultMobileMcpUploadDriver(withOwnProfile(invoker), { stepDelayMs: 1, stepJitterMs: 0 })
       let finished = false
       const promise = driver(
         makeJob('shopee', { caption: '', productNames: [] }),
@@ -1537,7 +1538,7 @@ describe('Galaxy A30 in-upload product cart selection & multi-platform composer 
 
     vi.useFakeTimers()
     try {
-      const driver = createDefaultMobileMcpUploadDriver(invoker, {
+      const driver = createDefaultMobileMcpUploadDriver(withOwnProfile(invoker), {
         stepDelayMs: 1,
         stepJitterMs: 0,
         random: () => 0.5,
@@ -1639,7 +1640,7 @@ describe('Galaxy A30 in-upload product cart selection & multi-platform composer 
 
     vi.useFakeTimers()
     try {
-      const driver = createDefaultMobileMcpUploadDriver(invoker, {
+      const driver = createDefaultMobileMcpUploadDriver(withOwnProfile(invoker), {
         stepDelayMs: 1,
         stepJitterMs: 0,
         random: () => 0.5,
@@ -1696,7 +1697,7 @@ describe('Galaxy A30 in-upload product cart selection & multi-platform composer 
 
     vi.useFakeTimers()
     try {
-      const driver = createDefaultMobileMcpUploadDriver(invoker, { stepDelayMs: 1, stepJitterMs: 0 })
+      const driver = createDefaultMobileMcpUploadDriver(withOwnProfile(invoker), { stepDelayMs: 1, stepJitterMs: 0 })
       let finished = false
       const promise = driver(
         makeJob('shopee', { caption: '', productNames: [] }),
@@ -1781,7 +1782,7 @@ describe('Galaxy A30 in-upload product cart selection & multi-platform composer 
 
     vi.useFakeTimers()
     try {
-      const driver = createDefaultMobileMcpUploadDriver(invoker, {
+      const driver = createDefaultMobileMcpUploadDriver(withOwnProfile(invoker), {
         stepDelayMs: 1,
         stepJitterMs: 0,
         random: () => 0.5,
@@ -1999,7 +2000,7 @@ describe('Galaxy A30 in-upload product cart selection & multi-platform composer 
 
     vi.useFakeTimers()
     try {
-      const shopeeDriver = createDefaultMobileMcpUploadDriver(shopeeInvoker, {
+      const shopeeDriver = createDefaultMobileMcpUploadDriver(withOwnProfile(shopeeInvoker), {
         stepDelayMs: 1,
         stepJitterMs: 0,
         random: () => 0.5,

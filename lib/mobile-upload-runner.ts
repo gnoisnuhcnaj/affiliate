@@ -3,6 +3,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { NextResponse } from 'next/server'
+import { shopeeSearchName } from '@/connector/protocol/mobile-flow'
 import { getDbOrThrow, type DbConnection } from '@/db'
 import {
   accounts,
@@ -920,7 +921,7 @@ export async function pollDueMobileUploadJobs(
           // TikTok always goes out organic; its cart follows through the cart queue (ADR-0080, ADR-0094).
           const featured = candidate.platform !== 'tiktok'
             ? await tx
-                .select({ productName: contentProducts.productName })
+                .select({ brand: contentProducts.brand, name: contentProducts.productName })
                 .from(contentProducts)
                 .where(eq(contentProducts.contentId, candidate.contentId))
                 .orderBy(asc(contentProducts.position))
@@ -942,7 +943,9 @@ export async function pollDueMobileUploadJobs(
             platform: candidate.platform,
             caption: nextSnapshot.caption || candidate.queueCaption,
             ...(bundledComment ? { commentText: bundledComment } : {}),
-            productNames: featured.map((entry) => entry.productName),
+            productNames: featured.map((entry) =>
+              candidate.platform === 'shopee' ? shopeeSearchName(entry) : entry.name,
+            ),
             scheduledAt: candidate.scheduledAt!,
             claimToken,
             fence,
