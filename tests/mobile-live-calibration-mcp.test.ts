@@ -52,7 +52,6 @@ import {
   workspaces,
 } from '@/db/schema'
 import { setWebsiteAccess } from '@/lib/agent-website-access'
-import { assignAccountIdentityToDevice } from '@/lib/workspaces/device-account-slots'
 import type { DbConnection } from '@/db'
 import {
   validateCalibrationPattern,
@@ -665,8 +664,8 @@ describe('end-to-end live calibration via /api/agent-mcp/native & connector poll
       const call = async (name: string, args: Record<string, unknown>) =>
         (await client.callTool({ name, arguments: args })).structuredContent as Record<string, unknown>
       const target = { device: 'RRCT602T43R', platform: 'tiktok', kind: 'upload_post' }
-      expect(await call('livou_try_phone_flow', target)).toMatchObject({ ok: false, error: expect.stringContaining('Tautkan dulu akun') })
-      await assignAccountIdentityToDevice(db, workspaceId, { deviceId: 'cal-s22', identityUsername: 'sliceoflivou', slotNumber: 1 })
+      // No account is linked to this phone, and none is needed. Only a video is.
+      expect(await call('livou_try_phone_flow', target)).toMatchObject({ ok: false, error: expect.stringContaining('Belum ada video') })
       await db.update(contents).set({ videoFilename: 'contents/001-R/001-R_01_a.mp4' }).where(eq(contents.id, 'c1'))
       const first = await call('livou_try_phone_flow', target)
       expect(first).toMatchObject({ ok: true, version: 1, basedOn: 'suggestion' })

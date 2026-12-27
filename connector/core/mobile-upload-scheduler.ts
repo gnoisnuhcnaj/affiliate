@@ -858,6 +858,8 @@ export function createMultiDeviceUploadScheduler(options: {
       const result = await options.uploadDriver(
         {
           ...run.upload,
+          accountId: run.upload.accountId ?? 'flow-test',
+          expectedUsername: run.upload.expectedUsername ?? '',
           jobKind: 'content_upload',
           stageId: run.runId,
           queueId: run.runId,

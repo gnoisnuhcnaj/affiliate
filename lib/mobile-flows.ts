@@ -453,28 +453,26 @@ export async function listPhoneUploads(
       .filter((account) => lookupDeviceSlot(slots, { ...account, platform })?.deviceId === deviceId)
       .map((account) => [accountIdentityKey(account), account]),
   )
-  if (accountByIdentity.size === 0) return []
-
   const allVideos = await db
-      .select({
-        id: contents.id,
-        contentCode: contents.contentCode,
-        identity: contents.accountUsername,
-        caption: autoSchedulePublications.caption,
-      })
-      .from(contents)
-      .leftJoin(autoSchedulePublications, eq(autoSchedulePublications.contentId, contents.id))
-      .where(
-        and(
-          eq(contents.jenis, 'reel'),
-          isNotNull(contents.videoFilename),
-          or(eq(contents.workspaceId, workspaceId), isNull(contents.workspaceId)),
-        ),
-      )
-      .orderBy(desc(contents.uploadedAt))
+    .select({
+      id: contents.id,
+      contentCode: contents.contentCode,
+      identity: contents.accountUsername,
+      caption: autoSchedulePublications.caption,
+    })
+    .from(contents)
+    .leftJoin(autoSchedulePublications, eq(autoSchedulePublications.contentId, contents.id))
+    .where(
+      and(
+        eq(contents.jenis, 'reel'),
+        isNotNull(contents.videoFilename),
+        or(eq(contents.workspaceId, workspaceId), isNull(contents.workspaceId)),
+      ),
+    )
+    .orderBy(desc(contents.uploadedAt))
 
   if (allVideos.length === 0) return []
-  // Practice is never published, so a phone with a brand-new account borrows somebody else's video.
+  // Practice is never published, so any video will do, also on a phone without a linked account.
   const own = allVideos.filter((video) => accountByIdentity.has(normalizeUsername(video.identity ?? '')))
   const videos = (own.length > 0 ? own : allVideos).slice(0, 20)
   const [anyAccount] = accountByIdentity.values()
@@ -490,13 +488,12 @@ export async function listPhoneUploads(
     const productNames = needsProducts
       ? featured.filter((row) => row.contentId === video.id).map(shopeeSearchName)
       : []
-    if (!account || (needsProducts && productNames.length === 0)) return []
+    if (needsProducts && productNames.length === 0) return []
     return [
       {
         contentId: video.id,
         contentCode: video.contentCode,
-        accountId: account.id,
-        expectedUsername: normalizeUsername(account.username),
+        ...(account ? { accountId: account.id, expectedUsername: normalizeUsername(account.username) } : {}),
         // Practice never goes public, so a Content without a caption yet still works.
         caption: video.caption?.trim() || 'Uji kalibrasi upload',
         productNames,
@@ -539,7 +536,7 @@ const MISSING_SAMPLE: Record<MobileFlowKind, { learn: string; test: string }> = 
   },
   upload_post: {
     learn:
-      'Belum ada yang bisa dicoba. Tautkan dulu akun aplikasi ini ke HP, dan pastikan ada minimal satu Content video (akun mana saja). Untuk Shopee, videonya harus punya produk.',
+      'Belum ada video untuk dicoba. Siapkan minimal satu Content video, akun mana saja. Untuk Shopee, videonya harus punya produk.',
     test: 'Tidak ada video yang bisa dipakai menguji alur ini. Untuk Shopee, alurnya juga harus memasang produk.',
   },
 }

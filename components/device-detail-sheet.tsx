@@ -822,7 +822,8 @@ export function DeviceDetailSheet({
       } | null
       if (!response.ok || !result?.started || !result.skipped) throw new Error()
       const names = (platforms: MobileMcpPlatform[]) => platforms.map((item) => DEVICE_PLATFORM_LABELS[item]).join(', ')
-      const skipped = result.skipped.length > 0 ? ` ${names(result.skipped)} dilewati: tautkan akunnya dan siapkan satu video dulu.` : ''
+      const shopeeNote = result.skipped.includes('shopee') ? ' (Shopee butuh video yang punya produk)' : ''
+      const skipped = result.skipped.length > 0 ? ` ${names(result.skipped)} dilewati karena belum ada video contoh${shopeeNote}.` : ''
       if (result.started.length > 0) {
         toast.success(`${names(result.started)} dicoba bergantian, sekitar 2 menit per aplikasi. Jangan sentuh HP dulu.${skipped}`)
       } else {

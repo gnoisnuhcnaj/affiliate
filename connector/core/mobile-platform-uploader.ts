@@ -3239,9 +3239,13 @@ export function createDefaultMobileMcpUploadDriver(
         )
       }
 
-      const activeAccount = await confirmActiveAccount(job, packageName, calibration, signal)
-      if (!activeAccount.ok) {
-        return withScreenshot('failed', activeAccount.failureCode, activeAccount.failureMessage)
+      // Practice only learns where the buttons are and never publishes, so any signed-in account will do.
+      const anyAccount = flow?.rehearsal === true
+      if (!anyAccount) {
+        const activeAccount = await confirmActiveAccount(job, packageName, calibration, signal)
+        if (!activeAccount.ok) {
+          return withScreenshot('failed', activeAccount.failureCode, activeAccount.failureMessage)
+        }
       }
       if (stepDelayMs > 0) {
         // Force-stop any stale cached activity (e.g. half-finished Gallery/Editor)
@@ -3352,17 +3356,21 @@ export function createDefaultMobileMcpUploadDriver(
         return withScreenshot(
           'failed',
           'login_required',
-          `Aplikasi ${job.platform} belum login untuk akun @${job.expectedUsername}`,
+          anyAccount
+            ? `Aplikasi ${job.platform} di HP ini belum login. Login dulu di HP, lalu coba lagi`
+            : `Aplikasi ${job.platform} belum login untuk akun @${job.expectedUsername}`,
         )
       }
-      const accountCheck = await ensureTargetAccountActive(
-        job.deviceSerial,
-        job.expectedUsername,
-        elements,
-        signal,
-        job.platform,
-        calibration,
-      )
+      const accountCheck = anyAccount
+        ? ({ ok: true, elements } as const)
+        : await ensureTargetAccountActive(
+            job.deviceSerial,
+            job.expectedUsername,
+            elements,
+            signal,
+            job.platform,
+            calibration,
+          )
       if (!accountCheck.ok) {
         return withScreenshot(
           'failed',

@@ -281,13 +281,11 @@ describe('a phone nobody calibrated before', () => {
       id: 'hp-b', workspaceId: WS, bridgeId: BRIDGE, serial: 'SERIALB', name: 'HP Baru', state: 'device',
       lastSeenAt: new Date(NOW).toISOString(),
     })
-    await db.insert(accounts).values({ id: 'acc-b', platform: 'shopee', username: 'livoudaily' })
-    await assignAccountIdentityToDevice(db, WS, { deviceId: 'hp-b', identityUsername: 'livoudaily', slotNumber: 1 })
   })
   const newFlow = async () =>
     (await listDeviceFlows(db, WS, 'hp-b', clock)).find((flow) => flow.platform === 'shopee' && flow.kind === 'upload_post')!
 
-  it('passes by itself with the steps of another phone, without any AI and without a video of its own', async () => {
+  it('passes by itself with the steps of another phone, without any AI, account or video of its own', async () => {
     await learnAndTest()
     // Never switched on over there; having passed the test is what counts.
     expect((await uploadFlow()).versions[0].status).toBe('draft')
@@ -328,26 +326,26 @@ describe('a phone nobody calibrated before', () => {
     await db.insert(workspaceDevices).values({
       id: 'hp-c', workspaceId: WS, bridgeId: BRIDGE, serial: 'SERIALC', name: 'HP C', state: 'device', lastSeenAt: new Date(NOW).toISOString(),
     })
-    await db.insert(accounts).values({ id: 'acc-c', platform: 'shopee', username: 'livoushop' })
-    await assignAccountIdentityToDevice(db, WS, { deviceId: 'hp-c', identityUsername: 'livoushop', slotNumber: 1 })
     const third = await startFlowCalibration(db, { ...SCOPE, deviceId: 'hp-c' }, 'Claude', clock)
     expect(third.steps[0].action).toMatchObject({ target: ['exact:Mulai Rekam', 'exact:Rekam Cerita Toko'] })
   })
 
-  it('blames the phone, not the steps, when the account is not there', async () => {
+  it('blames the phone, not the steps, when nobody is signed in', async () => {
     const { runId } = await tryFlow(db, NEW, { actor: 'Rina' }, clock)
     const phone = createFakePhone({ screens: { app: [{ text: 'Masuk' }, { text: 'Daftar' }] }, routes: { launch: 'app' } })
     await tick(phone, 'SERIALB')
     const run = await getFlowRun(db, WS, runId, clock)
     expect(run.status).toBe('failed')
     expect(run.failureScreen).toBeNull()
-    expect(run.message).toBeTruthy()
+    expect(run.message).toContain('belum login')
+    expect(run.message).not.toContain('@')
   })
 
-  it('tries every linked app with one press and says which ones cannot be tried yet', async () => {
+  it('tries every app with one press and says which ones cannot be tried yet', async () => {
+    await db.delete(contentProducts)
     expect(await tryAllFlows(db, WS, 'hp-b', 'Rina', clock)).toEqual({
-      started: ['shopee'],
-      skipped: ['tiktok', 'instagram', 'facebook'],
+      started: ['tiktok', 'instagram', 'facebook'],
+      skipped: ['shopee'],
     })
     // Pressing again while it is waiting changes nothing.
     expect((await tryAllFlows(db, WS, 'hp-b', 'Rina', clock)).started).toEqual([])
