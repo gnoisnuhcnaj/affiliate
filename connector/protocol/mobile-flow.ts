@@ -378,6 +378,9 @@ export const reportFlowStepRequestSchema = z.strictObject({
 
 export const MAX_FAILURE_SCREEN = 12_000
 
+/** Starts the note of a step that waits until somebody answers a question on the phone. */
+export const WAITING_FOR_PERSON = 'Menunggu jawaban di layar HP:'
+
 export const completeFlowRunRequestSchema = z.strictObject({
   action: z.literal('complete_flow_run'),
   runId: runIdSchema,

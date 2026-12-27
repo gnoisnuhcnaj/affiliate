@@ -122,6 +122,7 @@ Section 7 repairs a *selector* inside a built-in script. A **phone flow** is a w
 1. **Try:** `livou_try_phone_flow({ device, platform, kind })`. The connector replays the best known steps up to the publish button in about two minutes. Do not touch the phone.
 2. **Wait:** `livou_get_phone_try({ runId })` holds the answer for up to 45 seconds. Call it again while the status is `queued` or `running`.
 3. **Passed:** tell the user to check the last screen under `/accounts` → **Devices** → the phone → the platform, and press **Pakai versi ini**. Agents cannot switch a version on.
+   **The phone asks for a permission** (camera, microphone, photos): never answer it. Tell the user what it asks and that the try continues by itself once they answer on the phone.
 4. **Stopped at a step:** the answer names the step, lists every control that was on the screen, and shows a picture. Send only the correction: `livou_try_phone_flow({ ..., fix: [step] })`. The same id replaces a step; a new id goes right before the step that failed, e.g. to close a popup. `remove` drops steps this phone does not have.
 5. **No `failedStep`:** the phone or the app stopped it (locked, not installed, logged out). Practice runs on whichever account is signed in, so no account has to be linked. Tell the user what `message` says; changing steps does not help.
 

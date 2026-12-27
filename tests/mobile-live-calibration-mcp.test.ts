@@ -672,6 +672,19 @@ describe('end-to-end live calibration via /api/agent-mcp/native & connector poll
 
       const runId = first.runId as string
       const [queued] = await db.select().from(mobileFlowRuns).where(eq(mobileFlowRuns.id, runId))
+      // A permission question reaches the agent at once instead of after the full wait.
+      const asking = 'Menunggu jawaban di layar HP: "Izinkan TikTok merekam audio?"'
+      setTimeout(() => {
+        void db.update(mobileFlowRuns).set({
+          status: 'running',
+          steps: queued.steps.map((step, index) => (index === 0 ? { ...step, status: 'running' as const, message: asking } : step)),
+        }).where(eq(mobileFlowRuns.id, runId)).execute()
+      }, 200)
+      const askedAt = Date.now()
+      expect(await call('livou_get_phone_try', { runId })).toMatchObject({
+        status: 'running', next: expect.stringContaining('Never answer it yourself'),
+      })
+      expect(Date.now() - askedAt).toBeLessThan(10_000)
       await db.update(mobileFlowRuns).set({
         status: 'failed',
         message: 'Tidak menemukan tombol',

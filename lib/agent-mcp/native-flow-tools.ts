@@ -14,6 +14,7 @@ import {
   mobileFlowActionSchema,
   mobileFlowKindSchema,
   mobileFlowStepSchema,
+  WAITING_FOR_PERSON,
   type MobileFlowKind,
 } from '@/connector/protocol/mobile-flow'
 import {
@@ -258,8 +259,17 @@ const CALIBRATION_RULES: Record<MobileFlowKind, readonly string[]> = {
 
 type FlowRunResult = Awaited<ReturnType<typeof getFlowRun>>
 
+/** What the phone is asking its owner right now, if anything. */
+const askedOnPhone = (run: FlowRunResult): string | null =>
+  (run.status === 'running' &&
+    run.steps.find((step) => step.status === 'running' && step.message?.startsWith(WAITING_FOR_PERSON))?.message) ||
+  null
+
 /** The one thing to do next, so the agent does not have to work it out. */
 function nextStep(run: FlowRunResult): string {
+  if (askedOnPhone(run)) {
+    return 'The phone asks its owner for a permission. Never answer it yourself. Tell the user now what it asks and to answer on the phone within two minutes; the try then continues by itself. Then call livou_get_phone_try again.'
+  }
   if (run.status === 'queued' || run.status === 'running') return 'Still working. Call livou_get_phone_try again; do not touch the phone.'
   if (run.status === 'passed') {
     return 'Done. Ask the user to check the last screen on the website under Account > Devices > this phone, then press "Pakai versi ini". Do not touch the phone.'
@@ -348,7 +358,13 @@ export function createNativeFlowMcpTools<Principal extends FlowToolPrincipal>(op
     await requireDelegatedRun(principal, runId)
     const deadline = Date.now() + (options.resultWaitMs ?? RESULT_WAIT_MS)
     let run = await getFlowRun(db, workspaceId, runId)
-    while ((run.status === 'queued' || run.status === 'running') && Date.now() < deadline) {
+    // A question that comes up meanwhile is told at once: a person has to answer it.
+    const known = askedOnPhone(run)
+    while (
+      (run.status === 'queued' || run.status === 'running') &&
+      Date.now() < deadline &&
+      (askedOnPhone(run) ?? known) === known
+    ) {
       await wait(RESULT_POLL_MS, undefined, { signal })
       run = await getFlowRun(db, workspaceId, runId)
     }

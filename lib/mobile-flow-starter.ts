@@ -132,7 +132,11 @@ const SUGGESTED_UPLOAD_STEPS: Record<MobileMcpPlatform, readonly MobileFlowStep[
       id: 'buka-galeri',
       title: 'Buka galeri',
       optional: true,
-      action: { do: 'tap', target: ['exact:Unggah', 'exact:Upload', 'exact:Album'] },
+      // Newer versions show a bare thumbnail here, without any label.
+      action: {
+        do: 'tap',
+        target: ['com.ss.android.ugc.trill:id/upload_hot_area', 'exact:Unggah', 'exact:Upload', 'exact:Album'],
+      },
     },
     { id: 'tab-video', title: 'Pilih tab Video', action: { do: 'tap', target: ['exact:Videos', 'exact:Video'] } },
     // The "All" tab sometimes lists photos only. A duration label is something no photo has.

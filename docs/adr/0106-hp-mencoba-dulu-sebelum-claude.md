@@ -18,6 +18,7 @@ HP baru juga terhambat dua hal: langkah dari HP lain hanya dipinjam bila sudah d
 5. **Hasil ditunggu, bukan ditanyakan berulang:** `livou_get_phone_try` menahan jawaban sampai 45 detik dan selalu menyebut satu hal berikutnya yang harus dilakukan.
 6. **Aturan menulis langkah berlaku umum:** ID, lalu tulisan tombol dalam bahasa Indonesia dan Inggris; tidak pernah posisi, merek, atau ukuran layar.
 7. **Uji tidak bergantung pada akun**, karena uji tidak pernah menerbitkan. Video contoh boleh dari akun mana saja, tidak ada akun yang perlu ditautkan ke HP, dan aplikasi PC tidak mencocokkan akun yang login. Cukup aplikasinya terpasang dan sudah login. Upload sungguhan tetap wajib di akun yang benar ([ADR-0101](0101-tidak-posting-bila-akun-aktif-tidak-terbaca.md)). Versi pertama keputusan ini masih mensyaratkan akun tertaut; dihapus di hari yang sama setelah dicoba di HP kedua.
+8. **Pertanyaan izin Android dijawab pemilik HP, tidak pernah oleh aplikasi atau agent.** HP baru selalu menanyakan izin kamera, mikrofon, atau galeri saat aplikasinya pertama kali dipakai mengunggah. Uji menunggu jawabannya sampai dua menit, menampilkan pertanyaannya di website dan ke agent, lalu lanjut sendiri. Bila tidak dijawab, yang disebut penyebabnya adalah izin itu, bukan langkahnya.
 
 ## Konsekuensi
 

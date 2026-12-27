@@ -825,7 +825,7 @@ export function DeviceDetailSheet({
       const shopeeNote = result.skipped.includes('shopee') ? ' (Shopee butuh video yang punya produk)' : ''
       const skipped = result.skipped.length > 0 ? ` ${names(result.skipped)} dilewati karena belum ada video contoh${shopeeNote}.` : ''
       if (result.started.length > 0) {
-        toast.success(`${names(result.started)} dicoba bergantian, sekitar 2 menit per aplikasi. Jangan sentuh HP dulu.${skipped}`)
+        toast.success(`${names(result.started)} dicoba bergantian, sekitar 2 menit per aplikasi. Jangan sentuh HP, kecuali untuk menjawab pertanyaan izin di layarnya.${skipped}`)
       } else {
         toast.info(skipped ? skipped.trim() : 'Semua aplikasi sudah lolos uji atau sedang dicoba.')
       }

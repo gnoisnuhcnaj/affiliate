@@ -26,7 +26,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
-import type { MobileFlowKind } from '@/connector/protocol/mobile-flow'
+import { WAITING_FOR_PERSON, type MobileFlowKind } from '@/connector/protocol/mobile-flow'
 import { encodedMediaKey } from '@/lib/media-object-key'
 import { metricLabel, orderedMetricKeys } from '@/lib/metrics-format'
 import type { MobileMcpPlatform } from '@/lib/device-slot-types'
@@ -138,6 +138,10 @@ export function summarizeFlow(flow: DeviceFlowView, awaitingAgent: boolean, last
     return flow.kind === 'upload_post' && !run.mediaReady
       ? { label: 'Menyiapkan video', tone: 'info', hint: 'Video contoh sedang disalin ke HP. Claude mulai setelah itu.' }
       : { label: 'Claude sedang belajar', tone: 'info', hint: text.learning }
+  }
+  const question = run?.steps.find((step) => step.status === 'running' && step.message?.startsWith(WAITING_FOR_PERSON))
+  if (run?.status === 'running' && question) {
+    return { label: 'Butuh jawaban', tone: 'warning', hint: `${question.message} Setelah dijawab, ujinya lanjut sendiri.` }
   }
   if (run?.status === 'running') return { label: 'Sedang diuji', tone: 'info', hint: text.testing }
   if (run?.status === 'queued') {
@@ -484,7 +488,7 @@ export function DeviceFlowPanel({
                 size="sm"
                 disabled={!live || busy !== null}
                 onClick={() =>
-                  void send('try', { action: 'try', deviceId, platform, kind }, `${displayName} akan mencoba sendiri. Jangan sentuh HP-nya dulu.`)
+                  void send('try', { action: 'try', deviceId, platform, kind }, `${displayName} akan mencoba sendiri. Jangan sentuh HP-nya, kecuali untuk menjawab pertanyaan izin di layarnya.`)
                 }
               >
                 <PlayIcon data-icon="inline-start" aria-hidden="true" />
