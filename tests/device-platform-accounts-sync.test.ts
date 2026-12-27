@@ -238,6 +238,17 @@ describe('ADR-0087: Per-platform device account bindings & hybrid account health
     const states = listing.platformStatesByDevice?.[deviceId] ?? []
     expect(states.find((s) => s.platform === 'shopee')?.loginState).toBe('app_missing')
 
+    // A check that never got an answer proves nothing: "app missing" would block planning (older
+    // connectors report it that way).
+    await completeDeviceAccountCheck(
+      db,
+      scope,
+      { deviceSerial, results: [{ platform: 'tiktok', appInstalled: false, loginState: 'check_failed', activeHandle: null, statusMessage: 'HP tidak menjawab' }] },
+      baseMs + 6_000,
+    )
+    const afterFailure = (await listWorkspaceDeviceAccountSlots(db, workspaceId)).platformSlotsByDevice?.[deviceId] ?? []
+    expect(afterFailure.find((s) => s.accountId === ttAccId)?.sessionStatus).toBe('error')
+
     // Within 24h -> not due again automatically.
     const soonDue = await pollDueDeviceAccountChecks(db, scope, [deviceSerial], baseMs + 60_000)
     expect(soonDue).toHaveLength(0)

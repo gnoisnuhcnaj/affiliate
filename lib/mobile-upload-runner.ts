@@ -3357,15 +3357,16 @@ export async function completeDeviceAccountCheck(
           let nextMessage: string | null = statusMessage
           let nextVerifiedAt: string | null | undefined
 
-          if (entry.loginState === 'app_missing' || !entry.appInstalled) {
+          // A check that failed proves nothing, not even that the app is missing (which blocks planning).
+          if (entry.loginState === 'check_failed') {
+            nextStatus = 'error'
+            nextMessage = statusMessage ?? 'Pengecekan sesi akun gagal'
+          } else if (entry.loginState === 'app_missing' || !entry.appInstalled) {
             nextStatus = 'app_missing'
             nextMessage = statusMessage ?? 'Aplikasi belum terpasang di HP'
           } else if (entry.loginState === 'logged_out') {
             nextStatus = 'logged_out'
             nextMessage = statusMessage ?? 'Aplikasi meminta login ulang di HP'
-          } else if (entry.loginState === 'check_failed') {
-            nextStatus = 'error'
-            nextMessage = statusMessage ?? 'Pengecekan sesi akun gagal'
           } else if (entry.loginState === 'logged_in') {
             if (activeHandle) {
               if (doesDetectedHandleMatchAccount(activeHandle, slot)) {
