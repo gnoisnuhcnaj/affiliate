@@ -219,7 +219,9 @@ describe('calibrating a flow', () => {
     await goLive()
     await addPhone('hp-b', 'SERIALB', 'livoudaily', [LINK])
     const borrowed = await startFlowCalibration(db, { ...SCOPE, deviceId: 'hp-b' }, 'Claude', clock)
-    expect(borrowed).toMatchObject({ basedOn: 'other_phone', steps: STEPS })
+    expect(borrowed.basedOn).toBe('other_phone')
+    // Same steps, but each also knows what the built-in list calls the same control.
+    expect(borrowed.steps.map((step) => [step.id, step.action.do])).toEqual(STEPS.map((step) => [step.id, step.action.do]))
     expect((await shopeeFlow('hp-b')).versions).toEqual([])
   })
 })

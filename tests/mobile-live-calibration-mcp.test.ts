@@ -52,6 +52,7 @@ import {
   workspaces,
 } from '@/db/schema'
 import { setWebsiteAccess } from '@/lib/agent-website-access'
+import { assignAccountIdentityToDevice } from '@/lib/workspaces/device-account-slots'
 import type { DbConnection } from '@/db'
 import {
   validateCalibrationPattern,
@@ -511,6 +512,8 @@ describe('end-to-end live calibration via /api/agent-mcp/native & connector poll
         'livou_diagnose_mobile_screen',
         'livou_update_mobile_calibration',
         'livou_reset_mobile_calibration',
+        'livou_try_phone_flow',
+        'livou_get_phone_try',
         'livou_get_phone_flows',
         'livou_start_phone_flow',
         'livou_report_phone_flow_step',
@@ -656,6 +659,40 @@ describe('end-to-end live calibration via /api/agent-mcp/native & connector poll
       expect(foreign.isError).toBe(true)
       const [untouched] = await db.select().from(mobileFlowRuns)
       expect(untouched.status).toBe('running')
+      expect((await client.callTool({ name: 'livou_get_phone_try', arguments: { runId: 'run-private' } })).isError).toBe(true)
+
+      // The short way: let the phone try, then repair the one step it names from its screen.
+      const call = async (name: string, args: Record<string, unknown>) =>
+        (await client.callTool({ name, arguments: args })).structuredContent as Record<string, unknown>
+      const target = { device: 'RRCT602T43R', platform: 'tiktok', kind: 'upload_post' }
+      expect(await call('livou_try_phone_flow', target)).toMatchObject({ ok: false, error: expect.stringContaining('Tautkan dulu akun') })
+      await assignAccountIdentityToDevice(db, workspaceId, { deviceId: 'cal-s22', identityUsername: 'sliceoflivou', slotNumber: 1 })
+      await db.update(contents).set({ videoFilename: 'contents/001-R/001-R_01_a.mp4' }).where(eq(contents.id, 'c1'))
+      const first = await call('livou_try_phone_flow', target)
+      expect(first).toMatchObject({ ok: true, version: 1, basedOn: 'suggestion' })
+
+      const runId = first.runId as string
+      const [queued] = await db.select().from(mobileFlowRuns).where(eq(mobileFlowRuns.id, runId))
+      await db.update(mobileFlowRuns).set({
+        status: 'failed',
+        message: 'Tidak menemukan tombol',
+        failureScreen: 'Button text="Lanjut ya" id=com.ss.android.ugc.trill:id/zz9',
+        steps: queued.steps.map((step) => (step.id === 'lanjut-galeri' ? { ...step, status: 'failed' as const, message: 'Tidak menemukan tombol' } : step)),
+      }).where(eq(mobileFlowRuns.id, runId))
+      const stopped = await call('livou_get_phone_try', { runId })
+      expect(stopped).toMatchObject({
+        status: 'failed',
+        failedStep: { step: { id: 'lanjut-galeri' } },
+        screen: expect.stringContaining('Lanjut ya'),
+        next: expect.stringContaining('Repair only failedStep'),
+      })
+
+      const fixed = { id: 'lanjut-galeri', title: 'Lanjut dari galeri', action: { do: 'tap', target: ['com.ss.android.ugc.trill:id/zz9', 'exact:Lanjut ya'] } }
+      expect(await call('livou_try_phone_flow', { ...target, fix: [fixed] })).toMatchObject({ ok: true, version: 2, basedOn: 'this_phone' })
+      expect(await call('livou_try_phone_flow', { ...target, fix: [{ ...fixed, action: { do: 'tap', target: ['exact:Post'] } }] })).toMatchObject({
+        ok: false,
+        error: expect.stringContaining('tidak boleh menekan tombol'),
+      })
     } finally {
       await client.close()
     }

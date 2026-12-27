@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { CheckIcon, LinkIcon, SparklesIcon, TriangleAlertIcon } from 'lucide-react'
+import { CheckIcon, LinkIcon, PlayIcon, SparklesIcon, TriangleAlertIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { ConnectClaudeDialog, readPhoneAgentAccess } from '@/components/connect-claude-guide'
 import { Badge } from '@/components/reui/badge'
@@ -113,9 +113,9 @@ const FLOW_TEXT: Record<MobileFlowKind, FlowText> = {
 function describeUncalibrated(kind: MobileFlowKind, lastJob: LastPhoneJob | undefined): FlowSummary {
   if (kind === 'read_metrics') {
     return {
-      label: 'Belum dikalibrasi',
+      label: 'Belum dicoba',
       tone: 'muted',
-      hint: 'Claude mencari caranya sekali di HP ini. Setelah itu web menjalankannya sendiri.',
+      hint: 'HP mencoba sendiri langkah yang sudah dikenal, sekitar 2 menit. Claude hanya perlu kalau ada yang tidak cocok.',
     }
   }
   const status = describePhoneJob(lastJob)
@@ -123,8 +123,8 @@ function describeUncalibrated(kind: MobileFlowKind, lastJob: LastPhoneJob | unde
     ...status,
     hint:
       status.tone === 'destructive'
-        ? `${lastJob?.message ?? 'Upload terakhir gagal.'} Claude bisa mengajarkan langkah yang cocok untuk HP ini.`
-        : 'Upload memakai langkah bawaan. Kalau tidak cocok di HP ini, Claude bisa mengajarkan langkahnya.',
+        ? `${lastJob?.message ?? 'Upload terakhir gagal.'} Coba dulu di HP ini untuk melihat langkah yang tidak cocok.`
+        : 'HP mencoba sendiri langkah yang sudah dikenal, sekitar 2 menit, tanpa menerbitkan apa pun.',
   }
 }
 
@@ -410,21 +410,23 @@ export function DeviceFlowPanel({
     []
 
   const copyCommand = () => {
-    const verb = versions.length > 0 ? 'Kalibrasi ulang' : 'Kalibrasi'
     copyWithToast(
-      `${verb} alur ${FLOW_TEXT[kind].title} ${platformLabel} di HP "${displayName}" (device ${deviceId}, kind ${kind}) lewat MCP livou-mobile. Mulai dengan livou_start_phone_flow, laporkan tiap langkah dengan livou_report_phone_flow_step, lalu simpan dengan livou_save_phone_flow.`,
+      `Kalibrasi ${FLOW_TEXT[kind].title} ${platformLabel} di HP "${displayName}" (device ${deviceId}, platform ${platform}, kind ${kind}) lewat MCP livou-mobile. Mulai dengan livou_try_phone_flow, lalu ikuti petunjuk "next" di setiap hasilnya sampai lolos. Ceritakan kemajuannya dengan bahasa Indonesia sederhana.`,
       'Perintah untuk Claude',
     )
     setAwaiting({ previousRunId: run?.id ?? null })
   }
 
-  const act = async (action: 'test' | 'activate' | 'deactivate', version: FlowVersionView, done: string) => {
-    setBusy(`${action}:${version.id}`)
+  const act = (action: 'test' | 'activate' | 'deactivate', version: FlowVersionView, done: string) =>
+    send(`${action}:${version.id}`, { action, flowId: version.id }, done)
+
+  const send = async (key: string, body: Record<string, string>, done: string) => {
+    setBusy(key)
     try {
       const response = await fetch(DEVICE_FLOWS_ENDPOINT, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, flowId: version.id }),
+        body: JSON.stringify(body),
       })
       const payload = (await response.json().catch(() => null)) as { error?: string } | null
       if (!response.ok) {
@@ -477,9 +479,21 @@ export function DeviceFlowPanel({
                 Pakai versi ini
               </Button>
             )}
+            {versions.length === 0 && (
+              <Button
+                size="sm"
+                disabled={!live || busy !== null}
+                onClick={() =>
+                  void send('try', { action: 'try', deviceId, platform, kind }, `${displayName} akan mencoba sendiri. Jangan sentuh HP-nya dulu.`)
+                }
+              >
+                <PlayIcon data-icon="inline-start" aria-hidden="true" />
+                Coba di HP ini
+              </Button>
+            )}
             <Button
               size="sm"
-              variant={readyToUse || (active && !active.broken) ? 'outline' : 'default'}
+              variant={versions.length === 0 || readyToUse || (active && !active.broken) ? 'outline' : 'default'}
               disabled={!live}
               onClick={claudeConnected === false ? () => setConnecting(true) : copyCommand}
             >

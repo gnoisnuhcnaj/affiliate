@@ -750,6 +750,13 @@
       "when": 1797129600000,
       "tag": "0106_mobile_upload_flows",
       "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "7",
+      "when": 1797216000000,
+      "tag": "0107_flow_failure_screen",
+      "breakpoints": true
     }
   ]
 }

@@ -72,10 +72,17 @@ async function show(next: Partial<DeviceFlowView>, props: { live?: boolean; last
 describe('DeviceFlowPanel', () => {
   it('copies a command for Claude Code that names the phone, then waits for the agent', async () => {
     await show({})
-    expect(screen.getByText('Belum dikalibrasi')).toBeTruthy()
+    expect(screen.getByText('Belum dicoba')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Kalibrasi dengan Claude' }))
-    expect(copied).toHaveBeenCalledWith(expect.stringMatching(/Shopee di HP "HP Rina" \(device hp-a, kind read_metrics\).*livou_start_phone_flow/))
+    expect(copied).toHaveBeenCalledWith(expect.stringMatching(/Shopee di HP "HP Rina" \(device hp-a, platform shopee, kind read_metrics\).*livou_try_phone_flow/))
     expect(await screen.findByText('Menunggu Claude')).toBeTruthy()
+  })
+
+  it('lets a new phone try by itself, without Claude', async () => {
+    agents = { mcpUrl: 'https://example.test/mcp', grants: [] }
+    await show({})
+    fireEvent.click(screen.getByRole('button', { name: 'Coba di HP ini' }))
+    await vi.waitFor(() => expect(posts).toEqual([{ action: 'try', deviceId: 'hp-a', platform: 'shopee', kind: 'read_metrics' }]))
   })
 
   it('asks to connect Claude first, and offers calibration as soon as that is done', async () => {
@@ -172,7 +179,7 @@ describe('DeviceFlowPanel', () => {
         lastJob: job({ outcome: 'failed', failureCode: 'create_entry_not_found', message: 'Tombol buat tidak ditemukan.' }),
       })
       expect(screen.getByText('Terakhir gagal')).toBeTruthy()
-      expect(screen.getByText(/Tombol buat tidak ditemukan\. Claude bisa mengajarkan/)).toBeTruthy()
+      expect(screen.getByText(/Tombol buat tidak ditemukan\. Coba dulu di HP ini/)).toBeTruthy()
     })
 
     it('says the example video is on its way, and that Posting stays locked', async () => {

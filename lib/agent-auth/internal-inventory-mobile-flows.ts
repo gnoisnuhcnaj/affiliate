@@ -1,5 +1,7 @@
 import 'server-only'
 import { z } from 'zod'
+import { CALIBRATION_PLATFORM_SCHEMA } from '@/connector/protocol/mobile-calibration'
+import { mobileFlowKindSchema } from '@/connector/protocol/mobile-flow'
 import type { DbConnection } from '@/db'
 import { getActiveStaffMember } from '@/lib/api-team'
 import { readAuthJson, sameOriginMutation } from '@/lib/auth/request-security'
@@ -9,6 +11,8 @@ import {
   listBrokenFlows,
   listDeviceFlows,
   queueFlowTest,
+  tryAllFlows,
+  tryFlow,
 } from '@/lib/mobile-flows'
 import { canManageDeviceConnections } from '@/lib/pages'
 import { listLastPhoneJobs } from '@/lib/phone-jobs'
@@ -30,10 +34,16 @@ const headers = {
 }
 
 const idSchema = z.string().regex(/^[A-Za-z0-9_-]{1,100}$/)
-const mutationSchema = z.strictObject({
-  action: z.enum(['test', 'activate', 'deactivate']),
-  flowId: idSchema,
-})
+const mutationSchema = z.union([
+  z.strictObject({ action: z.enum(['test', 'activate', 'deactivate']), flowId: idSchema }),
+  z.strictObject({
+    action: z.literal('try'),
+    deviceId: idSchema,
+    platform: CALIBRATION_PLATFORM_SCHEMA,
+    kind: mobileFlowKindSchema,
+  }),
+  z.strictObject({ action: z.literal('try_all'), deviceId: idSchema }),
+])
 
 /** Browser side of calibrated phone flows: follow progress, retest, and choose the live version. */
 export async function handleInternalInventoryMobileFlows(
@@ -71,7 +81,13 @@ export async function handleInternalInventoryMobileFlows(
 
     const { workspaceId } = binding
     if (body) {
-      if (body.action === 'test') await queueFlowTest(sessionDb, workspaceId, body.flowId, member.name)
+      if (body.action === 'try_all') {
+        return Response.json(await tryAllFlows(sessionDb, workspaceId, body.deviceId, member.name), { headers })
+      }
+      if (body.action === 'try') {
+        const { deviceId, platform, kind } = body
+        await tryFlow(sessionDb, { workspaceId, deviceId, platform, kind }, { actor: member.name })
+      } else if (body.action === 'test') await queueFlowTest(sessionDb, workspaceId, body.flowId, member.name)
       else if (body.action === 'activate') await activateFlow(sessionDb, workspaceId, body.flowId, member.name)
       else await deactivateFlow(sessionDb, workspaceId, body.flowId)
       return Response.json({ ok: true }, { headers })

@@ -823,6 +823,7 @@ export function createMultiDeviceUploadScheduler(options: {
         ...(Object.keys(outcome.metrics).length > 0 ? { metrics: outcome.metrics } : {}),
         ...(outcome.failedStepId ? { failedStepId: outcome.failedStepId } : {}),
         ...(outcome.message ? { message: outcome.message.slice(0, 300) } : {}),
+        ...(outcome.screen ? { failureScreen: outcome.screen } : {}),
         ...(outcome.screenshot
           ? {
               failureScreenshotBase64: outcome.screenshot.base64,

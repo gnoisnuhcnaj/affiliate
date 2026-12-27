@@ -1,4 +1,5 @@
 import 'server-only'
+import { setTimeout as wait } from 'node:timers/promises'
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js'
 import { and, eq, or } from 'drizzle-orm'
 import { z } from 'zod'
@@ -17,11 +18,14 @@ import {
 } from '@/connector/protocol/mobile-flow'
 import {
   describePhoneConflict,
+  getFlowRun,
   listDeviceFlows,
   reportLearningStep,
   saveCalibratedFlow,
   startFlowCalibration,
+  tryFlow,
 } from '@/lib/mobile-flows'
+import { getPhoto } from '@/lib/r2'
 import { WorkspaceInputError, WorkspaceNotFoundError } from '@/lib/workspaces/errors'
 import type { NativeLocalToolHandler } from './native-server'
 
@@ -44,6 +48,17 @@ const reportSchema = z.strictObject({
   message: z.string().trim().max(300).optional(),
   giveUp: z.boolean().optional(),
 })
+const trySchema = z.strictObject({
+  ...targetShape,
+  fix: z.array(mobileFlowStepSchema).max(MAX_FLOW_STEPS).optional(),
+  remove: z.array(mobileFlowStepSchema.shape.id).max(MAX_FLOW_STEPS).optional(),
+  note: z.string().trim().max(300).optional(),
+})
+const resultSchema = z.strictObject({ runId: runIdSchema })
+/** Shorter than the minute after which some MCP clients give up on a tool call. */
+const RESULT_WAIT_MS = 45_000
+const RESULT_POLL_MS = 2_000
+
 const saveSchema = z.strictObject({
   runId: runIdSchema,
   steps: z.unknown(),
@@ -104,6 +119,10 @@ const STEP_PROPERTY = {
   additionalProperties: false,
 }
 
+/** What makes a step work on the next phone too, whatever its brand, size, language or app version. */
+const TARGET_RULE =
+  'Write targets that also fit other phones: the resource ID first, then the exact label in Indonesian and in English. TikTok renames its IDs with every app version, so always add the label or the control type (edittext) there. Never rely on position, brand or screen size.'
+
 const PLATFORM_PROPERTY = {
   type: 'string',
   enum: [...new Set(MOBILE_FLOW_TARGETS.map((target) => target.platform))],
@@ -116,6 +135,42 @@ const KIND_PROPERTY = {
 }
 
 export const NATIVE_FLOW_TOOL_DEFINITIONS: readonly Tool[] = [
+  {
+    name: 'livou_try_phone_flow',
+    description:
+      'START HERE to calibrate or repair a phone. The office connector replays the best known steps on the phone by itself, up to the publish button, and never publishes. That takes about two minutes and usually needs nothing else, also on a phone model nobody used before. Do not touch the phone meanwhile; follow it with livou_get_phone_try. After a failure call this again with only the corrected steps in fix.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        device: DEVICE_PROPERTY,
+        platform: PLATFORM_PROPERTY,
+        kind: KIND_PROPERTY,
+        fix: {
+          type: 'array',
+          maxItems: MAX_FLOW_STEPS,
+          items: STEP_PROPERTY,
+          description:
+            'Only the steps that change. The same id replaces a step. A new id is inserted right before the step that failed, for example to close a popup.',
+        },
+        remove: { type: 'array', items: { type: 'string' }, description: 'Ids of steps this phone does not have.' },
+        note: { type: 'string', maxLength: 300, description: 'Short Indonesian note on what changed.' },
+      },
+      required: ['device', 'platform', 'kind'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'livou_get_phone_try',
+    description:
+      'Wait for a try (up to 45 seconds per call) and get its result: every step, and after a failure the step that stopped, the list of controls that were on the screen, and a picture. Enough to repair the step without touching the phone. Call again while status is queued or running.',
+    inputSchema: {
+      type: 'object',
+      properties: { runId: { type: 'string' } },
+      required: ['runId'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true },
+  },
   {
     name: 'livou_get_phone_flows',
     description:
@@ -130,7 +185,7 @@ export const NATIVE_FLOW_TOOL_DEFINITIONS: readonly Tool[] = [
   {
     name: 'livou_start_phone_flow',
     description:
-      'Start calibrating (or recalibrating) a flow on one phone. Returns a runId, the steps to start from, the step that broke if any, and a sample to work with. The user follows this session live on the website.',
+      'Explore one phone by hand. Only when livou_try_phone_flow failed and its screen list does not show how to go on. Returns a runId, the steps to start from, the step that broke if any, and a sample to work with. The user follows this session live on the website.',
     inputSchema: {
       type: 'object',
       properties: { device: DEVICE_PROPERTY, platform: PLATFORM_PROPERTY, kind: KIND_PROPERTY },
@@ -173,11 +228,14 @@ export const NATIVE_FLOW_TOOL_DEFINITIONS: readonly Tool[] = [
   },
 ]
 
+/** Each phone command takes several seconds, so the fewest commands win. */
 const COMMON_RULES = [
+  'Explore only the step that stopped. Get there quickly with the known steps, find its control, then hand it to livou_try_phone_flow as fix; the connector replays everything else.',
+  'Phone commands are slow. Read each new screen once with mobile_list_elements_on_screen and take a screenshot only when that list is not enough.',
   'Report every step with livou_report_phone_flow_step so the user can follow along; write titles and messages in plain Indonesian.',
   'Try each step on the phone with the mobile_* tools and read the screen with mobile_list_elements_on_screen before writing its target.',
   'When brokenStep is set, walk the earlier steps again, repair that step, and keep the steps that still work unchanged.',
-  'Prefer resource IDs or exact labels over loose words, and give two or three alternatives when the label could differ.',
+  TARGET_RULE,
   'After livou_save_phone_flow, wait for the test through livou_get_phone_flows. If it fails, start again from the failed step.',
 ]
 
@@ -198,10 +256,41 @@ const CALIBRATION_RULES: Record<MobileFlowKind, readonly string[]> = {
   ],
 }
 
-function toolResult(payload: Record<string, unknown>, isError = false): CallToolResult {
+type FlowRunResult = Awaited<ReturnType<typeof getFlowRun>>
+
+/** The one thing to do next, so the agent does not have to work it out. */
+function nextStep(run: FlowRunResult): string {
+  if (run.status === 'queued' || run.status === 'running') return 'Still working. Call livou_get_phone_try again; do not touch the phone.'
+  if (run.status === 'passed') {
+    return 'Done. Ask the user to check the last screen on the website under Account > Devices > this phone, then press "Pakai versi ini". Do not touch the phone.'
+  }
+  if (run.status === 'stalled') return 'The office PC did not pick this up. Ask the user to check that the PC is on and the phone is connected, then try again.'
+  if (!run.failedStep || !run.failureScreen) {
+    return 'The steps are not to blame: the phone, the app or the account stopped this. Tell the user what message says. Try again without changes once that is solved.'
+  }
+  return `Repair only failedStep. Find its control in screen, then call livou_try_phone_flow with that one step in fix, or with a new step that closes whatever is in the way. ${TARGET_RULE}`
+}
+
+async function readPicture(key: string): Promise<{ data: string; mimeType: string } | null> {
+  try {
+    const photo = await getPhoto(key)
+    return photo && { data: Buffer.from(photo.bytes).toString('base64'), mimeType: photo.contentType }
+  } catch {
+    return null
+  }
+}
+
+function toolResult(
+  payload: Record<string, unknown>,
+  isError = false,
+  picture: { data: string; mimeType: string } | null = null,
+): CallToolResult {
   return {
     ...(isError ? { isError: true } : {}),
-    content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
+    content: [
+      { type: 'text', text: JSON.stringify(payload) },
+      ...(picture ? [{ type: 'image' as const, ...picture }] : []),
+    ],
     structuredContent: payload,
   }
 }
@@ -214,6 +303,9 @@ export interface FlowToolPrincipal {
 export function createNativeFlowMcpTools<Principal extends FlowToolPrincipal>(options: {
   appDb: DbConnection
   workspaceId: string
+  /** Test seams. */
+  resultWaitMs?: number
+  readPicture?: typeof readPicture
 }): NativeLocalToolHandler<Principal> {
   const { appDb: db, workspaceId } = options
 
@@ -251,7 +343,41 @@ export function createNativeFlowMcpTools<Principal extends FlowToolPrincipal>(op
     return requireDelegatedPhone(principal, row.deviceId)
   }
 
+  /** Holds the answer back until something is decided, so the agent does not keep asking. */
+  async function awaitRun(principal: Principal, runId: string, signal: AbortSignal): Promise<CallToolResult> {
+    await requireDelegatedRun(principal, runId)
+    const deadline = Date.now() + (options.resultWaitMs ?? RESULT_WAIT_MS)
+    let run = await getFlowRun(db, workspaceId, runId)
+    while ((run.status === 'queued' || run.status === 'running') && Date.now() < deadline) {
+      await wait(RESULT_POLL_MS, undefined, { signal })
+      run = await getFlowRun(db, workspaceId, runId)
+    }
+    const finished = run.status !== 'queued' && run.status !== 'running'
+    return toolResult(
+      {
+        status: run.status,
+        message: run.message,
+        steps: run.steps.map(({ id, status, message }) => ({ id, status, ...(message ? { message } : {}) })),
+        ...(run.status === 'failed' && run.failedStep ? { failedStep: run.failedStep, screen: run.failureScreen } : {}),
+        ...(run.metrics && Object.keys(run.metrics).length > 0 ? { metrics: run.metrics } : {}),
+        next: nextStep(run),
+      },
+      false,
+      finished && run.screenshotKey ? await (options.readPicture ?? readPicture)(run.screenshotKey) : null,
+    )
+  }
+
   async function run(name: string, args: Record<string, unknown>, principal: Principal) {
+    if (name === 'livou_try_phone_flow') {
+      const { device: reference, platform, kind, fix = [], remove = [], note } = trySchema.parse(args)
+      const device = await requireDelegatedPhone(principal, reference)
+      const started = await tryFlow(
+        db,
+        { workspaceId, deviceId: device.id, platform, kind },
+        { actor: FLOW_AGENT, note, ...(fix.length + remove.length > 0 ? { fix: { steps: fix, remove } } : {}) },
+      )
+      return { ok: true, ...started, next: 'Call livou_get_phone_try with this runId. Do not touch the phone.' }
+    }
     if (name === 'livou_get_phone_flows') {
       const device = await requireDelegatedPhone(principal, getSchema.parse(args).device)
       return { flows: await listDeviceFlows(db, workspaceId, device.id) }
@@ -309,8 +435,9 @@ export function createNativeFlowMcpTools<Principal extends FlowToolPrincipal>(op
 
   return {
     definitions: NATIVE_FLOW_TOOL_DEFINITIONS,
-    async call(name, args, principal) {
+    async call(name, args, principal, signal) {
       try {
+        if (name === 'livou_get_phone_try') return await awaitRun(principal, resultSchema.parse(args).runId, signal)
         const payload = await run(name, args, principal)
         return payload === null ? null : toolResult(payload)
       } catch (error) {

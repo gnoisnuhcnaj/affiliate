@@ -29,14 +29,18 @@ import {
 import { ensureQueueRowForPlatform } from '@/lib/api-auto-schedule'
 import {
   activateFlow,
+  applyFlowFix,
+  getFlowRun,
   listBrokenFlows,
   listDeviceFlows,
   reportLearningStep,
   saveCalibratedFlow,
   startFlowCalibration,
-  suggestedSteps,
+  tryAllFlows,
+  tryFlow,
   type FlowScope,
 } from '@/lib/mobile-flows'
+import { suggestedSteps, withKnownTargets } from '@/lib/mobile-flow-starter'
 import { handleMobileUploadMediaRequest } from '@/lib/mobile-upload-media'
 import { handleMobileUploadJobsRequest } from '@/lib/mobile-upload-runner'
 import { listLastPhoneJobs } from '@/lib/phone-jobs'
@@ -145,7 +149,7 @@ beforeEach(async () => {
 })
 
 /** One tick of the real connector code against a pretend phone. */
-async function tick(phone = shopeePhone()) {
+async function tick(phone = shopeePhone(), serial = 'SERIALA') {
   const staged: string[] = []
   const cleaned: string[] = []
   const screenshots: string[] = []
@@ -187,7 +191,7 @@ async function tick(phone = shopeePhone()) {
       },
       cleanupJobMedia: async ({ jobId }) => void cleaned.push(jobId),
     },
-    listDevices: async () => [{ id: 'SERIALA', name: 'HP A', state: 'online' }],
+    listDevices: async () => [{ id: serial, name: 'HP', state: 'online' }],
     uploadDriver: createDefaultMobileMcpUploadDriver(phone.invoke, {
       stepDelayMs: 0,
       captureFailureScreenshot,
@@ -266,6 +270,96 @@ describe('teaching a phone to upload', () => {
     expect((await ask()).status).toBe(404)
     await tick()
     expect((await ask()).status).toBe(404)
+  })
+})
+
+describe('a phone nobody calibrated before', () => {
+  const NEW: FlowScope = { ...SCOPE, deviceId: 'hp-b' }
+  beforeEach(async () => {
+    await db.insert(workspaceDevices).values({
+      id: 'hp-b', workspaceId: WS, bridgeId: BRIDGE, serial: 'SERIALB', name: 'HP Baru', state: 'device',
+      lastSeenAt: new Date(NOW).toISOString(),
+    })
+    await db.insert(accounts).values({ id: 'acc-b', platform: 'shopee', username: 'livoudaily' })
+    await assignAccountIdentityToDevice(db, WS, { deviceId: 'hp-b', identityUsername: 'livoudaily', slotNumber: 1 })
+  })
+  const newFlow = async () =>
+    (await listDeviceFlows(db, WS, 'hp-b', clock)).find((flow) => flow.platform === 'shopee' && flow.kind === 'upload_post')!
+
+  it('passes by itself with the steps of another phone, without any AI and without a video of its own', async () => {
+    await learnAndTest()
+    // Never switched on over there; having passed the test is what counts.
+    expect((await uploadFlow()).versions[0].status).toBe('draft')
+
+    expect(await tryFlow(db, NEW, { actor: 'Rina' }, clock)).toMatchObject({ version: 1, basedOn: 'other_phone' })
+    const phone = shopeePhone()
+    const { staged } = await tick(phone, 'SERIALB')
+    expect(staged).toHaveLength(1)
+    const { run, versions } = await newFlow()
+    expect(run?.message).toBeNull()
+    expect(run).toMatchObject({ mode: 'test', status: 'passed', post: { contentCode: '001-R' } })
+    expect(versions[0]).toMatchObject({ createdBy: 'Rina', note: 'Langkah dari HP lain yang sudah lolos uji' })
+    expect(phone.tapped).not.toContain(PUBLISH)
+  })
+
+  it('needs one corrected step when the app looks different there, and teaches it to the next phone', async () => {
+    await learnAndTest()
+    const { runId } = await tryFlow(db, NEW, { actor: 'Claude' }, clock)
+    await tick(shopeePhone('Mulai Rekam'), 'SERIALB')
+    const failed = await getFlowRun(db, WS, runId, clock)
+    expect(failed).toMatchObject({ status: 'failed', failedStep: { step: { id: 'mulai' } } })
+    // The control to use is right there, so nobody has to walk through the app to find it.
+    expect(failed.failureScreen).toContain('text="Mulai Rekam"')
+
+    clock += 1000
+    await tryFlow(
+      db, NEW,
+      { actor: 'Claude', fix: { steps: [{ id: 'mulai', title: 'Buka menu video', action: { do: 'tap', target: ['exact:Mulai Rekam'] } }], remove: [] } },
+      clock,
+    )
+    await tick(shopeePhone('Mulai Rekam'), 'SERIALB')
+    const { run, versions } = await newFlow()
+    expect(run).toMatchObject({ mode: 'test', status: 'passed' })
+    expect(versions[0].steps.map((step) => step.id)).toEqual(STEPS.map((step) => step.id))
+
+    await db.insert(workspaceDevices).values({
+      id: 'hp-c', workspaceId: WS, bridgeId: BRIDGE, serial: 'SERIALC', name: 'HP C', state: 'device', lastSeenAt: new Date(NOW).toISOString(),
+    })
+    await db.insert(accounts).values({ id: 'acc-c', platform: 'shopee', username: 'livoushop' })
+    await assignAccountIdentityToDevice(db, WS, { deviceId: 'hp-c', identityUsername: 'livoushop', slotNumber: 1 })
+    const third = await startFlowCalibration(db, { ...SCOPE, deviceId: 'hp-c' }, 'Claude', clock)
+    expect(third.steps[0].action).toMatchObject({ target: ['exact:Mulai Rekam', 'exact:Rekam Cerita Toko'] })
+  })
+
+  it('blames the phone, not the steps, when the account is not there', async () => {
+    const { runId } = await tryFlow(db, NEW, { actor: 'Rina' }, clock)
+    const phone = createFakePhone({ screens: { app: [{ text: 'Masuk' }, { text: 'Daftar' }] }, routes: { launch: 'app' } })
+    await tick(phone, 'SERIALB')
+    const run = await getFlowRun(db, WS, runId, clock)
+    expect(run.status).toBe('failed')
+    expect(run.failureScreen).toBeNull()
+    expect(run.message).toBeTruthy()
+  })
+
+  it('tries every linked app with one press and says which ones cannot be tried yet', async () => {
+    expect(await tryAllFlows(db, WS, 'hp-b', 'Rina', clock)).toEqual({
+      started: ['shopee'],
+      skipped: ['tiktok', 'instagram', 'facebook'],
+    })
+    // Pressing again while it is waiting changes nothing.
+    expect((await tryAllFlows(db, WS, 'hp-b', 'Rina', clock)).started).toEqual([])
+    await expect(tryFlow(db, { ...NEW, deviceId: 'tidak-ada' }, { actor: 'Rina' }, clock)).rejects.toThrow('HP tidak ditemukan')
+  })
+
+  it('keeps the own targets in front and inserts an extra step before the one that failed', () => {
+    const tap = (id: string, ...target: string[]): MobileFlowStep => ({ id, title: id, action: { do: 'tap', target } })
+    expect(withKnownTargets([tap('a', '1', '2'), tap('b', 'x')], [[tap('a', '2', '3')], [tap('a', '4', '5', '6', '7')]])).toEqual([
+      tap('a', '1', '2', '3', '4', '5', '6'),
+      tap('b', 'x'),
+    ])
+    const steps = [tap('a', '1'), tap('b', '2'), tap('c', '3')]
+    expect(applyFlowFix(steps, { steps: [tap('popup', 'x'), tap('c', '9')], remove: ['a'] }, 'c').map((step) => step.id)).toEqual(['b', 'popup', 'c'])
+    expect(() => applyFlowFix(steps, { steps: [tap('popup', 'x')], remove: [] }, null)).toThrow(/setelah ada langkah yang gagal/)
   })
 })
 

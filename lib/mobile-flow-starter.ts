@@ -1,0 +1,329 @@
+import 'server-only'
+import { and, desc, eq, isNotNull, isNull, ne, sql } from 'drizzle-orm'
+import type { DbConnection } from '@/db'
+import { mobileFlows } from '@/db/schema'
+import type { MobileFlowAction, MobileFlowStep } from '@/connector/protocol/mobile-flow'
+import type { MobileMcpPlatform } from './device-slot-types'
+import type { FlowScope } from './mobile-flows'
+
+const MAX_TARGETS = 6
+
+/** What an agent starts from on a phone nobody calibrated yet. Unproven until a test passes. */
+const SUGGESTED_READ_STEPS: readonly MobileFlowStep[] = [
+  { id: 'buka-postingan', title: 'Buka postingan', action: { do: 'open_post' } },
+  { id: 'tutup-popup', title: 'Tutup popup bila ada', optional: true, action: { do: 'close_popup' } },
+  {
+    id: 'baca-tayangan',
+    title: 'Baca jumlah tayangan',
+    action: { do: 'read', metric: 'views', target: ['tayangan', 'penayangan', 'views'] },
+  },
+  {
+    id: 'baca-suka',
+    title: 'Baca jumlah suka',
+    optional: true,
+    action: { do: 'read', metric: 'likes', target: ['suka', 'likes'] },
+  },
+  {
+    id: 'baca-komentar',
+    title: 'Baca jumlah komentar',
+    optional: true,
+    action: { do: 'read', metric: 'comments', target: ['komentar', 'comments'] },
+  },
+]
+
+/** The length shown on a video in a gallery, e.g. `0:17`. Photos have none. */
+const DURATION = 're:\\b\\d{1,2}:\\d{2}\\b'
+
+const CLOSE_KEYBOARD: MobileFlowStep = { id: 'tutup-keyboard', title: 'Tutup keyboard', action: { do: 'back' } }
+
+const SUGGESTED_UPLOAD_STEPS: Record<MobileMcpPlatform, readonly MobileFlowStep[]> = {
+  shopee: [
+    {
+      id: 'buka-live-video',
+      title: 'Buka Live & Video',
+      optional: true,
+      action: { do: 'tap', target: ['tab_bar_button_video_and_live', 'exact:Live & Video'] },
+    },
+    {
+      id: 'buat-video',
+      title: 'Tekan tombol buat video',
+      action: { do: 'tap', target: ['click top right create icon', 'exact:Buat Video'] },
+    },
+    {
+      id: 'buka-galeri',
+      title: 'Buka galeri',
+      action: {
+        do: 'tap',
+        target: ['com.shopee.id:id/ll_gallery_entrance', 'com.shopee.id:id/tv_gallery_entrance'],
+      },
+    },
+    { id: 'tab-video', title: 'Pilih tab Video', optional: true, action: { do: 'tap', target: ['exact:Video'] } },
+    { id: 'pilih-video', title: 'Pilih video', action: { do: 'pick_media' } },
+    {
+      id: 'lanjut-galeri',
+      title: 'Lanjut dari galeri',
+      action: { do: 'tap', target: ['com.shopee.id:id/tv_pick_top_next', 'com.shopee.id:id/tv_pick_next', 'exact:Lanjutkan', 'exact:Berikutnya'] },
+    },
+    {
+      id: 'tutup-tips',
+      title: 'Tutup tips bila ada',
+      optional: true,
+      action: { do: 'close_popup', target: ['com.shopee.id:id/btn_next'] },
+    },
+    {
+      id: 'lanjut-edit',
+      title: 'Lanjut dari edit video',
+      action: { do: 'tap', target: ['com.shopee.id:id/tv_compress', 'exact:Lanjutkan', 'exact:Berikutnya'] },
+    },
+    {
+      id: 'tambah-produk',
+      title: 'Buka daftar produk',
+      each: 'product',
+      action: {
+        do: 'tap',
+        target: [
+          'com.shopee.id.dfpluginshopee16:id/tv_add_more',
+          'com.shopee.id.dfpluginshopee16:id/add_product_panel_view',
+          'Tambah Produk',
+        ],
+      },
+    },
+    {
+      id: 'cari-produk',
+      title: 'Cari nama produk',
+      each: 'product',
+      action: { do: 'type_product', target: ['edittext'] },
+    },
+    {
+      id: 'pilih-produk',
+      title: 'Tambah produk yang cocok',
+      each: 'product',
+      action: { do: 'tap_product', target: ['exact:Tambah'] },
+    },
+    {
+      id: 'simpan-produk',
+      title: 'Simpan produk',
+      each: 'product',
+      action: { do: 'tap', target: ['exact:Selesai', 'exact:Simpan', 'exact:Konfirmasi'] },
+    },
+    {
+      id: 'isi-caption',
+      title: 'Isi caption',
+      action: { do: 'type_caption', target: ['com.shopee.id.dfpluginshopee16:id/et_caption', 'edittext'] },
+    },
+    {
+      id: 'tutup-keyboard',
+      title: 'Tutup keyboard',
+      action: { do: 'tap', target: ['com.shopee.id.dfpluginshopee16:id/tv_right', 'exact:OK'] },
+    },
+    {
+      id: 'siap-posting',
+      title: 'Siap di tombol Posting',
+      action: { do: 'publish', target: ['com.shopee.id.dfpluginshopee16:id/btn_post', 'exact:Posting'] },
+    },
+  ],
+  tiktok: [
+    {
+      id: 'buat-video',
+      title: 'Tekan tombol buat (+)',
+      action: { do: 'tap', target: ['com.ss.android.ugc.trill:id/osa', 'exact:Buat', 'exact:Create'] },
+    },
+    {
+      id: 'buka-galeri',
+      title: 'Buka galeri',
+      optional: true,
+      action: { do: 'tap', target: ['exact:Unggah', 'exact:Upload', 'exact:Album'] },
+    },
+    { id: 'tab-video', title: 'Pilih tab Video', action: { do: 'tap', target: ['exact:Videos', 'exact:Video'] } },
+    // The "All" tab sometimes lists photos only. A duration label is something no photo has.
+    {
+      id: 'pilih-video',
+      title: 'Pilih video',
+      action: { do: 'pick_media', target: ['com.ss.android.ugc.trill:id/gzq', DURATION] },
+    },
+    {
+      id: 'lanjut-galeri',
+      title: 'Lanjut dari galeri',
+      action: {
+        do: 'tap',
+        target: ['com.ss.android.ugc.trill:id/q5a', 'com.ss.android.ugc.trill:id/q5b', 'exact:Berikutnya', 'exact:Next'],
+      },
+    },
+    {
+      id: 'tunggu-edit',
+      title: 'Tunggu halaman edit terbuka',
+      // "Your Story" only exists here; "Next" is on the page before as well.
+      action: {
+        do: 'wait_for',
+        target: ['com.ss.android.ugc.trill:id/q5k', 'exact:Your Story', 'exact:Cerita Anda'],
+        timeoutMs: 20_000,
+      },
+    },
+    // TikTok may lay a stranger's song over the sound of the video.
+    {
+      id: 'hapus-musik',
+      title: 'Hapus musik otomatis dari TikTok',
+      optional: true,
+      action: { do: 'tap', target: ['com.ss.android.ugc.trill:id/e9_'] },
+    },
+    {
+      id: 'lanjut-edit',
+      title: 'Lanjut dari edit video',
+      action: { do: 'tap', target: ['com.ss.android.ugc.trill:id/q5k', 'exact:Berikutnya', 'exact:Next'] },
+    },
+    {
+      id: 'isi-caption',
+      title: 'Isi caption',
+      action: { do: 'type_caption', target: ['com.ss.android.ugc.trill:id/hhq', 'edittext'] },
+    },
+    CLOSE_KEYBOARD,
+    {
+      id: 'siap-posting',
+      title: 'Siap di tombol Posting',
+      action: { do: 'publish', target: ['com.ss.android.ugc.trill:id/tr0', 'exact:Posting', 'exact:Post'] },
+    },
+  ],
+  instagram: [
+    {
+      id: 'buat-reel',
+      title: 'Tekan tombol buat (+)',
+      action: {
+        do: 'tap',
+        target: ['com.instagram.android:id/action_bar_left_button', 'com.instagram.android:id/creation_tab'],
+      },
+    },
+    // Instagram asks this after every upload that stopped halfway, a test included.
+    {
+      id: 'mulai-baru',
+      title: 'Mulai video baru bila ditawari draf lama',
+      optional: true,
+      action: { do: 'tap', target: ['exact:Start new video', 'exact:Mulai video baru'] },
+    },
+    {
+      id: 'mode-reel',
+      title: 'Pilih Reel',
+      action: { do: 'tap', target: ['com.instagram.android:id/cam_dest_clips', 'exact:Reel'] },
+    },
+    {
+      id: 'pilih-video',
+      title: 'Pilih video',
+      action: { do: 'pick_media', target: ['com.instagram.android:id/gallery_grid_item_label', DURATION] },
+    },
+    {
+      id: 'tunggu-edit',
+      title: 'Tunggu halaman edit terbuka',
+      action: { do: 'wait_for', target: ['com.instagram.android:id/clips_right_action_button'], timeoutMs: 20_000 },
+    },
+    {
+      id: 'lanjut-edit',
+      title: 'Lanjut dari edit video',
+      action: {
+        do: 'tap',
+        target: ['com.instagram.android:id/clips_right_action_button', 'exact:Berikutnya', 'exact:Next'],
+      },
+    },
+    {
+      id: 'tutup-tips',
+      title: 'Tutup tips bila ada',
+      optional: true,
+      action: { do: 'close_popup', target: ['com.instagram.android:id/bb_primary_action_container'] },
+    },
+    {
+      id: 'isi-caption',
+      title: 'Isi caption',
+      action: { do: 'type_caption', target: ['com.instagram.android:id/caption_input_text_view', 'edittext'] },
+    },
+    CLOSE_KEYBOARD,
+    {
+      id: 'siap-posting',
+      title: 'Siap di tombol Bagikan',
+      action: { do: 'publish', target: ['com.instagram.android:id/share_button', 'exact:Bagikan', 'exact:Share'] },
+    },
+  ],
+  facebook: [
+    {
+      id: 'buat-postingan',
+      title: 'Buka kotak postingan',
+      action: { do: 'tap', target: ['Apa yang Anda pikirkan', "What's on your mind"] },
+    },
+    {
+      id: 'buka-galeri',
+      title: 'Buka galeri',
+      optional: true,
+      action: { do: 'tap', target: ['Foto/video', 'Photo/video'] },
+    },
+    { id: 'pilih-video', title: 'Pilih video', action: { do: 'pick_media' } },
+    {
+      id: 'lanjut-galeri',
+      title: 'Lanjut dari galeri',
+      optional: true,
+      action: { do: 'tap', target: ['exact:Selesai', 'exact:Berikutnya', 'exact:Next'] },
+    },
+    {
+      id: 'isi-caption',
+      title: 'Isi caption',
+      action: { do: 'type_caption', target: ['Apa yang Anda pikirkan', "What's on your mind"] },
+    },
+    CLOSE_KEYBOARD,
+    {
+      id: 'siap-posting',
+      title: 'Siap di tombol Posting',
+      action: { do: 'publish', target: ['exact:Posting', 'exact:Post'] },
+    },
+  ],
+}
+
+/** Resource IDs come first because they ignore the app language; labels survive an app update. */
+export function suggestedSteps(scope: Pick<FlowScope, 'platform' | 'kind'>): readonly MobileFlowStep[] {
+  return scope.kind === 'upload_post' ? SUGGESTED_UPLOAD_STEPS[scope.platform] : SUGGESTED_READ_STEPS
+}
+
+const targetsOf = (action: MobileFlowAction): readonly string[] => ('target' in action && action.target) || []
+
+/**
+ * Keeps the steps of `base` and lets every step also recognise what the same step looked like
+ * elsewhere. Own targets stay in front: an ID from another app version may name another button here.
+ */
+export function withKnownTargets(
+  base: readonly MobileFlowStep[],
+  others: readonly (readonly MobileFlowStep[])[],
+): MobileFlowStep[] {
+  return base.map((step) => {
+    const same = others.flatMap((steps) => steps.filter((item) => item.id === step.id && item.action.do === step.action.do))
+    const own = targetsOf(step.action)
+    // Without targets of its own a step means "any", which more targets would only narrow down.
+    if (same.length === 0 || own.length === 0) return step
+    const target = [...new Set([...own, ...same.flatMap((item) => targetsOf(item.action))])].slice(0, MAX_TARGETS)
+    return { ...step, action: { ...step.action, target } as MobileFlowAction }
+  })
+}
+
+/**
+ * The best steps for a phone that has none: those of the phone where they were proven last, enriched
+ * with what every other proven phone and the built-in list know. One repair helps all later phones.
+ */
+export async function bestKnownSteps(
+  db: DbConnection,
+  scope: FlowScope,
+): Promise<{ basedOn: 'other_phone' | 'suggestion'; steps: readonly MobileFlowStep[] }> {
+  const suggestion = suggestedSteps(scope)
+  const proven = await db
+    .select({ steps: mobileFlows.steps })
+    .from(mobileFlows)
+    .where(
+      and(
+        eq(mobileFlows.workspaceId, scope.workspaceId),
+        ne(mobileFlows.deviceId, scope.deviceId),
+        eq(mobileFlows.platform, scope.platform),
+        eq(mobileFlows.kind, scope.kind),
+        isNotNull(mobileFlows.testedAt),
+        isNull(mobileFlows.brokenAt),
+      ),
+    )
+    .orderBy(desc(sql`greatest(${mobileFlows.testedAt}, coalesce(${mobileFlows.lastSuccessAt}, ''))`))
+    .limit(10)
+  const [best, ...others] = proven.map((flow) => flow.steps)
+  return best
+    ? { basedOn: 'other_phone', steps: withKnownTargets(best, [suggestion, ...others]) }
+    : { basedOn: 'suggestion', steps: suggestion }
+}

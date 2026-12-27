@@ -541,6 +541,7 @@ export async function completeFlowRun(
           metrics,
           message,
           screenshotKey,
+          failureScreen: stepFault ? (input.failureScreen ?? null) : null,
           claimTokenHash: null,
           finishedAt: at,
           updatedAt: at,

@@ -6,6 +6,7 @@ import {
   findBlockedTapWord,
   flowNeedsProducts,
   FLOW_KIND_LABELS,
+  MAX_FAILURE_SCREEN,
   MIN_CAPTION_MATCH_LENGTH,
   resourceIdName,
   type ClaimedReadRun,
@@ -56,6 +57,8 @@ export interface MobileFlowOutcome {
   message?: string
   /** What the phone showed when a step no longer matched. */
   screenshot?: CapturedFailureScreenshot
+  /** The same moment as a list of controls, so the step can be repaired without touching the phone. */
+  screen?: string
 }
 
 export type FlowStepListener = (
@@ -162,6 +165,29 @@ function normalizeCaption(value: string): string {
 }
 
 /** Letters and digits only: apps re-render emoji, hashtags and line breaks in their own way. */
+/** Pure layout boxes say nothing about what can be pressed. */
+const LAYOUT_TYPE = /Layout|ViewGroup|RecyclerView|ScrollView|ViewPager|GridView|^View$/
+
+export function describeScreen(elements: readonly ScreenElement[]): string {
+  const lines = elements
+    .filter(({ text, label, identifier, type }) => text || label || (identifier && !LAYOUT_TYPE.test(type)))
+    .map(({ type, text, label, identifier, x, y, disabled, selected }) =>
+      [
+        type.split('.').at(-1),
+        text && `text=${JSON.stringify(text.slice(0, 80))}`,
+        label && label !== text && `label=${JSON.stringify(label.slice(0, 80))}`,
+        identifier && `id=${identifier}`,
+        x !== undefined && y !== undefined && `at=${Math.round(x)},${Math.round(y)}`,
+        selected && 'selected',
+        disabled && 'disabled',
+      ]
+        .filter(Boolean)
+        .join(' '),
+    )
+  let size = 0
+  return [...new Set(lines)].filter((line) => (size += line.length + 1) <= MAX_FAILURE_SCREEN).join('\n')
+}
+
 function captionFingerprint(value: string): string {
   return value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
 }
@@ -183,6 +209,7 @@ function createFlowPlayer(invokeTool: MobileToolInvoker, options?: FlowEngineOpt
     const results = new Map<string, FlowStepResult>()
     const publishTarget = run.steps.flatMap((step) => (step.action.do === 'publish' ? step.action.target : []))
     let publishButton: ScreenElement | null = null
+    let lastSeen: readonly ScreenElement[] = []
 
     async function call(tool: string, args: Record<string, unknown>, failure: string): Promise<string> {
       const result = await invokeTool(serial, tool, args, signal)
@@ -200,6 +227,7 @@ function createFlowPlayer(invokeTool: MobileToolInvoker, options?: FlowEngineOpt
             'Layar HP tidak terbaca',
           )
           const elements = parseScreenElements(text)
+          lastSeen = elements
           if (detectScreenLocked(elements)) throw new FlowDeviceError('Layar HP terkunci')
           if (attempt >= 2 || !isAppScreenUnread(elements)) return elements
           await delay(stepDelayMs, signal)
@@ -482,8 +510,8 @@ function createFlowPlayer(invokeTool: MobileToolInvoker, options?: FlowEngineOpt
       await hooks?.onStep?.(...update).catch(() => {})
     }
 
-    let failure: Pick<MobileFlowOutcome, 'failedStepId' | 'stepFault' | 'message' | 'screenshot'> | null =
-      null
+    type Failure = Pick<MobileFlowOutcome, 'failedStepId' | 'stepFault' | 'message' | 'screenshot' | 'screen'>
+    let failure: Failure | null = null
 
     /** Returns false when the flow has to stop here. */
     async function play(step: MobileFlowStep, productName: string): Promise<boolean> {
@@ -509,7 +537,14 @@ function createFlowPlayer(invokeTool: MobileToolInvoker, options?: FlowEngineOpt
         const screenshot = stepFault
           ? await options?.captureFailureScreenshot?.(serial).catch(() => undefined)
           : undefined
-        failure = { failedStepId: step.id, stepFault, message, ...(screenshot ? { screenshot } : {}) }
+        const screen = stepFault ? describeScreen(lastSeen) : ''
+        failure = {
+          failedStepId: step.id,
+          stepFault,
+          message,
+          ...(screenshot ? { screenshot } : {}),
+          ...(screen ? { screen } : {}),
+        }
         return false
       }
     }
@@ -531,7 +566,7 @@ function createFlowPlayer(invokeTool: MobileToolInvoker, options?: FlowEngineOpt
     }
 
     // `failure` is only assigned inside `play`, which control-flow analysis cannot see.
-    const failed = failure as Pick<MobileFlowOutcome, 'failedStepId' | 'stepFault' | 'message' | 'screenshot'> | null
+    const failed = failure as Failure | null
     return {
       outcome: {
         ok: failed === null,

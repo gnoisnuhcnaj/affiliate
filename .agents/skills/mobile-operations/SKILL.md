@@ -117,13 +117,22 @@ When an office Android phone fails to find a button (for example after a TikTok,
 
 Section 7 repairs a *selector* inside a built-in script. A **phone flow** is a whole step list that you find once and the office connector then replays without any AI. Available today: `upload_post` on Shopee, TikTok, Instagram and Facebook (fill in a video post up to the publish button) and `read_metrics` on Shopee (read views and engagement of a published post).
 
-1. **Start:** `livou_start_phone_flow({ device, platform, kind })`. The reply holds a `runId`, the steps to start from, `brokenStep` when this is a repair, a `samplePost` or `sampleUpload`, `phone.mobileToolDevice` for the `mobile_*` tools, and the rules.
-2. **Work step by step:** call `livou_report_phone_flow_step` with `status: "running"` before trying a step and `"ok"` or `"failed"` right after. The user watches this list live, so write titles and messages in plain Indonesian. If the reply contains `pausePhone`, stop touching the phone.
-3. **Repair, do not rewrite:** when `brokenStep` is set, walk through the earlier steps, fix that one, and keep the rest unchanged.
-4. **Save:** `livou_save_phone_flow({ runId, steps, note })`. This stores a new version and queues a test on the phone.
-5. **Wait for the test:** poll `livou_get_phone_flows({ device })`. If it fails, start again; the step that stopped is returned as `brokenStep`.
-6. **Hand over:** tell the user to compare the numbers under `/accounts` → **Devices** → the phone → the platform → **Upload Konten** or **Baca Performa** (for uploads: the last screen) and press **Pakai versi ini**. Agents cannot switch a version on.
-7. **Stuck?** `livou_report_phone_flow_step({ runId, giveUp: true, message })` closes the session with a reason.
+**Let the phone try first (ADR-0106).** The connector already knows steps that passed on other phones, so most phones, new models included, need no agent at all.
+
+1. **Try:** `livou_try_phone_flow({ device, platform, kind })`. The connector replays the best known steps up to the publish button in about two minutes. Do not touch the phone.
+2. **Wait:** `livou_get_phone_try({ runId })` holds the answer for up to 45 seconds. Call it again while the status is `queued` or `running`.
+3. **Passed:** tell the user to check the last screen under `/accounts` → **Devices** → the phone → the platform, and press **Pakai versi ini**. Agents cannot switch a version on.
+4. **Stopped at a step:** the answer names the step, lists every control that was on the screen, and shows a picture. Send only the correction: `livou_try_phone_flow({ ..., fix: [step] })`. The same id replaces a step; a new id goes right before the step that failed, e.g. to close a popup. `remove` drops steps this phone does not have.
+5. **No `failedStep`:** the phone, the app or the account stopped it (locked, logged out, wrong account). Tell the user what `message` says; changing steps does not help.
+
+**Write targets for the next phone too:** resource ID first, then the exact label in Indonesian and English. TikTok renames its IDs with every version, so add the label or `edittext`. Never use position, brand or screen size. A repair here is reused on every phone calibrated later.
+
+**Exploring by hand** is only for a step whose control the list does not show. Phone commands take several seconds each: read a new screen once, and skip screenshots the list makes unnecessary.
+
+1. **Start:** `livou_start_phone_flow({ device, platform, kind })`. The reply holds a `runId`, the steps to start from, a `samplePost` or `sampleUpload`, `phone.mobileToolDevice` for the `mobile_*` tools, and the rules.
+2. **Report** with `livou_report_phone_flow_step`: `running` before a step, `ok` or `failed` after it, in plain Indonesian; the user watches this list live. If the reply contains `pausePhone`, stop touching the phone.
+3. **Hand over** the step you found with `livou_try_phone_flow` and `fix`. `livou_save_phone_flow({ runId, steps, note })` stores a complete list instead when most steps are new.
+4. **Stuck?** `livou_report_phone_flow_step({ runId, giveUp: true, message })` closes the session with a reason.
 
 Reading flows only navigate and read. Steps that would like, follow, comment, buy, edit, or delete are rejected when saved and again on the phone.
 
