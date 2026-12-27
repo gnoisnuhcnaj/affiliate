@@ -605,6 +605,8 @@ export interface DeviceDetailSheetProps {
   calibrationPlatforms?: Partial<Record<MobileMcpPlatform, PlatformCalibrationOverrides>>
   /** Calibrated flows that stopped matching the app screen on this phone. */
   brokenFlows?: readonly { platform: MobileMcpPlatform; kind: MobileFlowKind }[]
+  /** Platforms where uploading was really tried on this phone and worked. */
+  provenPlatforms?: readonly MobileMcpPlatform[]
   /** Newest real job per platform and kind on this phone; what "works" is based on. */
   lastJobs?: readonly LastPhoneJob[]
   checking: boolean
@@ -626,6 +628,7 @@ export function DeviceDetailSheet({
   platformAccounts,
   calibrationPlatforms,
   brokenFlows = [],
+  provenPlatforms = [],
   lastJobs = [],
   checking,
   onQueueCheck,
@@ -1195,7 +1198,7 @@ export function DeviceDetailSheet({
                   const platformNeedsCalibration = failingModule(platform) !== ''
                   const accountProven =
                     state?.loginState === 'logged_in' || slots.some((slot) => slot.sessionStatus === 'verified')
-                  const platformProven = accountProven || lastJobs.some((job) => job.platform === platform)
+                  const platformProven = provenPlatforms.includes(platform)
 
                   return (
                     <SmoothAccordionItem key={platform} value={platform}>
@@ -1232,7 +1235,7 @@ export function DeviceDetailSheet({
                             ? 'Perlu kalibrasi'
                             : platformProven
                               ? 'Calibrated'
-                              : 'Belum dicoba'}
+                              : 'Belum siap'}
                         </span>
                       </SmoothAccordionTrigger>
 
@@ -1252,7 +1255,7 @@ export function DeviceDetailSheet({
                             const status = provenByJobs
                               ? describePhoneJob(lastJob)
                               : accountProven
-                                ? ({ label: 'Calibrated', tone: 'success' } as const)
+                                ? ({ label: 'Akun terbaca', tone: 'success' } as const)
                                 : ({ label: 'Belum dicek', tone: 'muted' } as const)
                             const modHasError =
                               mod.key === 'account_switch' && accountCheckFailed

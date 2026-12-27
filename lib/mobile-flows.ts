@@ -234,6 +234,25 @@ export async function listBrokenFlows(
   }))
 }
 
+/** Where uploading was really tried on the phone and got as far as the publish button. */
+export async function listProvenUploads(
+  db: DbConnection,
+  workspaceId: string,
+): Promise<{ deviceId: string; platform: MobileMcpPlatform }[]> {
+  const rows = await db
+    .selectDistinct({ deviceId: mobileFlows.deviceId, platform: mobileFlows.platform })
+    .from(mobileFlows)
+    .where(
+      and(
+        eq(mobileFlows.workspaceId, workspaceId),
+        eq(mobileFlows.kind, 'upload_post'),
+        isNotNull(mobileFlows.testedAt),
+        isNull(mobileFlows.brokenAt),
+      ),
+    )
+  return rows.map((row) => ({ deviceId: row.deviceId, platform: row.platform as MobileMcpPlatform }))
+}
+
 /** Phones an agent is learning on right now; background reading must leave them alone. */
 export async function listPhonesInCalibration(
   db: DbConnection,

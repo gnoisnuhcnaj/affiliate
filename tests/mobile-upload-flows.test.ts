@@ -32,6 +32,7 @@ import {
   applyFlowFix,
   getFlowRun,
   listBrokenFlows,
+  listProvenUploads,
   listDeviceFlows,
   reportLearningStep,
   saveCalibratedFlow,
@@ -290,6 +291,7 @@ describe('a phone nobody calibrated before', () => {
     await learnAndTest()
     // Never switched on over there; having passed the test is what counts.
     expect((await uploadFlow()).versions[0].status).toBe('draft')
+    expect(await listProvenUploads(db, WS)).toEqual([{ deviceId: 'hp-a', platform: 'shopee' }])
 
     expect(await tryFlow(db, NEW, { actor: 'Rina' }, clock)).toMatchObject({ version: 1, basedOn: 'other_phone' })
     const phone = shopeePhone()
@@ -300,6 +302,7 @@ describe('a phone nobody calibrated before', () => {
     expect(run).toMatchObject({ mode: 'test', status: 'passed', post: { contentCode: '001-R' } })
     expect(versions[0]).toMatchObject({ createdBy: 'Rina', note: 'Langkah dari HP lain yang sudah lolos uji' })
     expect(phone.tapped).not.toContain(PUBLISH)
+    expect(await listProvenUploads(db, WS)).toHaveLength(2)
   })
 
   it('needs one corrected step when the app looks different there, and teaches it to the next phone', async () => {
