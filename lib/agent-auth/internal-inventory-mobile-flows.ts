@@ -10,6 +10,7 @@ import {
   deactivateFlow,
   listBrokenFlows,
   listDeviceFlows,
+  listProvenUploads,
   queueFlowTest,
   tryAllFlows,
   tryFlow,
@@ -95,11 +96,12 @@ export async function handleInternalInventoryMobileFlows(
 
     const deviceId = new URL(request.url).searchParams.get('deviceId')
     if (deviceId === null) {
-      const [broken, lastJobs] = await Promise.all([
+      const [broken, proven, lastJobs] = await Promise.all([
         listBrokenFlows(sessionDb, workspaceId),
+        listProvenUploads(sessionDb, workspaceId),
         listLastPhoneJobs(sessionDb, workspaceId),
       ])
-      return Response.json({ broken, lastJobs }, { headers })
+      return Response.json({ broken, proven, lastJobs }, { headers })
     }
     return Response.json(
       { flows: await listDeviceFlows(sessionDb, workspaceId, idSchema.parse(deviceId)) },

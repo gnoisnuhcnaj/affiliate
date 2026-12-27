@@ -7,7 +7,7 @@ const mock = vi.hoisted(() => ({
   transaction: vi.fn(),
   permission: vi.fn(),
   staff: vi.fn(),
-  flows: { activateFlow: vi.fn(), deactivateFlow: vi.fn(), listBrokenFlows: vi.fn(), listDeviceFlows: vi.fn(), queueFlowTest: vi.fn() },
+  flows: { activateFlow: vi.fn(), deactivateFlow: vi.fn(), listBrokenFlows: vi.fn(), listProvenUploads: vi.fn(), listDeviceFlows: vi.fn(), queueFlowTest: vi.fn() },
 }))
 
 vi.mock('@/lib/workspaces/session', () => ({ resolveWorkspaceSession: mock.session }))
@@ -56,9 +56,11 @@ it('is closed to other origins, missing sessions, and people without device acce
 
 it('lists broken flows, or one phone in detail', async () => {
   mock.flows.listBrokenFlows.mockResolvedValue([{ deviceId: 'hp-a', platform: 'shopee', kind: 'read_metrics' }])
+  mock.flows.listProvenUploads.mockResolvedValue([{ deviceId: 'hp-a', platform: 'tiktok' }])
   mock.flows.listDeviceFlows.mockResolvedValue([])
   expect(await (await run(new Request(url))).json()).toEqual({
     broken: [{ deviceId: 'hp-a', platform: 'shopee', kind: 'read_metrics' }],
+    proven: [{ deviceId: 'hp-a', platform: 'tiktok' }],
     lastJobs: [],
   })
   expect(await (await run(new Request(`${url}?deviceId=hp-a`))).json()).toEqual({ flows: [] })

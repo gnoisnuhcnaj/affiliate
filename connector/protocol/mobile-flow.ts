@@ -272,8 +272,9 @@ export function canFlowReachPost(
 export const mobileFlowUploadSchema = z.strictObject({
   contentId: z.string().regex(/^[A-Za-z0-9_-]{1,100}$/),
   contentCode: z.string().max(100).nullable(),
-  accountId: z.string().regex(/^[A-Za-z0-9_-]{1,100}$/),
-  expectedUsername: z.string().min(1).max(120),
+  /** Only when an account is linked. Practice runs on whichever account is signed in (ADR-0106). */
+  accountId: z.string().regex(/^[A-Za-z0-9_-]{1,100}$/).optional(),
+  expectedUsername: z.string().min(1).max(120).optional(),
   caption: z.string().max(10_000),
   productNames: z.array(z.string().max(250)).max(50),
 })

@@ -122,7 +122,7 @@ describe('reading the active Shopee account', () => {
 })
 
 describe('uploading to Shopee', () => {
-  async function upload(phone: ReturnType<typeof shopee>) {
+  async function upload(phone: ReturnType<typeof shopee>, rehearsal = false) {
     vi.useFakeTimers()
     const prepare = vi.fn(async () => ({ ok: false as const, failureCode: 'berhenti', failureMessage: 'cukup sampai sini' }))
     const driver = createDefaultMobileMcpUploadDriver(phone.invoke, {
@@ -139,7 +139,7 @@ describe('uploading to Shopee', () => {
       job as unknown as ClaimedMobileUploadJob,
       media as unknown as StagedJobMedia,
       undefined,
-      { steps } as never,
+      { steps, rehearsal } as never,
     ).finally(() => {
       done = true
     })
@@ -155,6 +155,10 @@ describe('uploading to Shopee', () => {
     const { result, started } = await upload(shopee({ live: 'unread', username: 'akun.lain' }))
     expect(started).toBe(false)
     expect(result).toMatchObject({ outcome: 'failed', failureCode: 'account_switch_failed', failureMessage: expect.stringContaining('@akun.lain') })
+  })
+
+  it.each(['akun.lain', null])('practises on whoever is signed in, because practice never publishes (%s)', async (username) => {
+    expect((await upload(shopee({ live: 'unread', username }), true)).started).toBe(true)
   })
 
   it('stops when the account cannot be read, instead of hoping for the best', async () => {

@@ -27,6 +27,7 @@ import {
   workspaceDevices,
   workspaces,
 } from '@/db/schema'
+import { getConnectorBridgeRuntimeMap } from '@/lib/connector-bridge-status'
 import { checkAndApplyConnectorUpdate } from '@/connector/core/connector-auto-updater'
 import {
   createDefaultMobileMcpUploadDriver,
@@ -663,6 +664,9 @@ describe('Nomor 3 — Auto-Update Windows Connector Otomatis', () => {
     })
     expect(deferred).toEqual({ status: 'deferred_busy' })
     expect(await readFile(localBundlePath, 'utf8')).toBe(oldBundle.toString('utf8'))
+    // The website learns the running version here too, so it is right without any phone attached.
+    const reportedVersions = async () => Object.values(await getConnectorBridgeRuntimeMap(db)).map((entry) => entry.bundleSha256)
+    expect(await reportedVersions()).toEqual([sha256(oldBundle)])
 
     const corruptedFetch: typeof fetch = async (input, init) => {
       const reqUrl = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
@@ -720,6 +724,7 @@ describe('Nomor 3 — Auto-Update Windows Connector Otomatis', () => {
       fetch: serverFetch,
     })
     expect(secondCheck).toEqual({ status: 'up_to_date', bundleSha256: newHash })
+    expect(await reportedVersions()).toEqual([newHash])
 
     await writeFile(
       localRuntimeManifestPath,

@@ -5,6 +5,7 @@ import path from 'node:path'
 import { z } from 'zod'
 import { NextResponse } from 'next/server'
 import { getDbOrThrow, type DbConnection } from '@/db'
+import { recordConnectorBridgeRuntime } from './connector-bridge-status'
 import { connectorInstallerDownload, connectorInstallerVersion } from './connector-installer'
 import { authenticateMobileUploadBridge } from './mobile-upload-media'
 import { WorkspaceAccessError } from './workspaces/errors'
@@ -71,11 +72,13 @@ export async function handleInternalConnectorUpdateRequest(
 ): Promise<Response> {
   try {
     const db = deps?.db ?? (await getDbOrThrow())
-    await authenticateMobileUploadBridge(db, request.headers.get('authorization'))
+    const { bridgeId } = await authenticateMobileUploadBridge(db, request.headers.get('authorization'))
 
     const url = new URL(request.url)
     const mode = url.searchParams.get('mode') ?? 'meta'
     const releaseDir = deps?.releaseDir ?? defaultReleaseDir()
+    const running = url.searchParams.get('running')
+    if (running) await recordConnectorBridgeRuntime(db, bridgeId, running).catch(() => {})
 
     if (mode === 'installer') {
       const version = connectorInstallerVersion()

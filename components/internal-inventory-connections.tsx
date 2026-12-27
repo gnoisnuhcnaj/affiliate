@@ -169,6 +169,7 @@ export function InternalInventoryConnections({
   const [revokeError, setRevokeError] = useState('')
 
   const [brokenFlows, setBrokenFlows] = useState<BrokenFlow[]>([])
+  const [provenUploads, setProvenUploads] = useState<Omit<BrokenFlow, 'kind'>[]>([])
   const [lastJobs, setLastJobs] = useState<LastPhoneJob[]>([])
   /** Open setup guide; a phone when it is about one that was just plugged in. */
   const [setupTarget, setSetupTarget] = useState<{ phoneId?: string } | null>(null)
@@ -188,6 +189,15 @@ export function InternalInventoryConnections({
   /** Platforms on this phone where a button is no longer where the steps expect it. */
   const mismatchedPlatformsOf = (deviceId: string) =>
     [...brokenFlows, ...lastJobs.filter(needsCalibration)]
+      .filter((item) => item.deviceId === deviceId)
+      .map((item) => item.platform)
+
+  /** Platforms where this phone passed a try or really published, so "Calibrated" is a fact. */
+  const provenPlatformsOf = (deviceId: string) =>
+    [
+      ...provenUploads,
+      ...lastJobs.filter((job) => job.jobKind === 'content_upload' && job.outcome === 'published'),
+    ]
       .filter((item) => item.deviceId === deviceId)
       .map((item) => item.platform)
 
@@ -302,9 +312,11 @@ export function InternalInventoryConnections({
       if (flowsResponse?.ok) {
         const flowJson = (await flowsResponse.json().catch(() => null)) as {
           broken?: BrokenFlow[]
+          proven?: Omit<BrokenFlow, 'kind'>[]
           lastJobs?: LastPhoneJob[]
         } | null
         if (Array.isArray(flowJson?.broken)) setBrokenFlows(flowJson.broken)
+        if (Array.isArray(flowJson?.proven)) setProvenUploads(flowJson.proven)
         if (Array.isArray(flowJson?.lastJobs)) setLastJobs(flowJson.lastJobs)
       }
 
@@ -395,6 +407,14 @@ export function InternalInventoryConnections({
     }))
     toast.success('Mobile Phone diputuskan dari daftar aktif.')
     void persistPrefMutation({ action: 'hide_device', deviceId, hidden: true })
+  }
+
+  const showDevice = (deviceId: string) => {
+    setPrefs((prev) => ({
+      ...prev,
+      hiddenDeviceIds: prev.hiddenDeviceIds.filter((id) => id !== deviceId),
+    }))
+    void persistPrefMutation({ action: 'hide_device', deviceId, hidden: false })
   }
 
   const toggleConnectorOption = (
@@ -592,6 +612,11 @@ export function InternalInventoryConnections({
       return known && !inUse && isPhonePluggedIn(phone, now) && phoneNeedsSetup(phone)
     })
 
+  /** Disconnected here before, yet plugged in again: say so, or the phone seems to be missing. */
+  const returnedPhones = activeConnections
+    .flatMap((c) => c.devices)
+    .filter((device) => hiddenSet.has(device.id) && isPhonePluggedIn({ ...device, platformStates: [] }, now))
+
   const allTargets: DeviceDetailTarget[] = []
   for (const conn of activeConnections) {
     const bridgeDisplayName = prefs.computerAliases[conn.id]?.trim() || conn.name
@@ -701,6 +726,19 @@ export function InternalInventoryConnections({
                 </span>
                 <Button size="sm" onClick={() => setSetupTarget({ phoneId: id })}>
                   Lanjutkan
+                </Button>
+              </AlertDescription>
+            </Alert>
+          ))}
+          {returnedPhones.map(({ id, name }) => (
+            <Alert key={id} variant="info">
+              <Smartphone aria-hidden="true" />
+              <AlertDescription className="flex flex-wrap items-center gap-3">
+                <span className="min-w-0 flex-1">
+                  {`${prefs.deviceAliases[id]?.trim() || name} tercolok lagi, tetapi pernah Anda putuskan.`}
+                </span>
+                <Button size="sm" onClick={() => showDevice(id)}>
+                  Pakai lagi
                 </Button>
               </AlertDescription>
             </Alert>
@@ -840,6 +878,7 @@ export function InternalInventoryConnections({
                             legacySlots={legacySlots}
                             platformStates={platformStates}
                             mismatchedPlatforms={mismatchedPlatformsOf(device.id)}
+                            provenPlatforms={provenPlatformsOf(device.id)}
                             onSelect={() => {
                               setSelectedComputerId(null)
                               setSelectedDeviceId(device.id)
@@ -900,6 +939,7 @@ export function InternalInventoryConnections({
         }
         platformAccounts={platformAccounts}
         calibrationPlatforms={calibrationPlatforms}
+        provenPlatforms={selectedDeviceTarget ? provenPlatformsOf(selectedDeviceTarget.device.id) : []}
         brokenFlows={brokenFlows.filter((flow) => flow.deviceId === selectedDeviceTarget?.device.id)}
         lastJobs={lastJobs.filter((job) => job.deviceId === selectedDeviceTarget?.device.id)}
         checking={
@@ -1128,6 +1168,7 @@ function MobilePhoneCard({
   legacySlots,
   platformStates,
   mismatchedPlatforms,
+  provenPlatforms,
   onSelect,
 }: {
   device: Device
@@ -1139,6 +1180,7 @@ function MobilePhoneCard({
   legacySlots: readonly DeviceAccountSlotView[]
   platformStates: readonly DevicePlatformStateView[]
   mismatchedPlatforms: readonly MobileMcpPlatform[]
+  provenPlatforms: readonly MobileMcpPlatform[]
   onSelect: () => void
 }) {
   return (
@@ -1218,6 +1260,7 @@ function MobilePhoneCard({
           const platformHasError =
             doesPlatformNeedCalibration(platform, platformStates, platformSlots) ||
             mismatchedPlatforms.includes(platform)
+          const platformProven = provenPlatforms.includes(platform)
 
           return (
             <div
@@ -1225,7 +1268,7 @@ function MobilePhoneCard({
               data-platform-row={platform}
               className="grid grid-cols-1 gap-2 sm:grid-cols-[176px_minmax(0,1fr)_minmax(0,1fr)]"
             >
-              {/* Pill 1: Platform logo + name + Calibrated / Error */}
+              {/* Pill 1: Platform logo + name + Calibrated / Error / Belum siap */}
               <div
                 className={cn(
                   'flex min-h-9 min-w-0 items-center gap-2 rounded-full border bg-muted/35 px-3 py-2',
@@ -1240,10 +1283,14 @@ function MobilePhoneCard({
                   <span
                     className={cn(
                       'ml-auto shrink-0 text-xs leading-4 font-medium',
-                      platformHasError ? 'text-destructive' : 'text-success',
+                      platformHasError
+                        ? 'text-destructive'
+                        : platformProven
+                          ? 'text-success'
+                          : 'text-muted-foreground',
                     )}
                   >
-                    {platformHasError ? 'Error' : 'Calibrated'}
+                    {platformHasError ? 'Error' : platformProven ? 'Calibrated' : 'Belum siap'}
                   </span>
                 )}
               </div>

@@ -280,6 +280,9 @@ describe('InternalInventoryConnections Wadah Grup & DeviceDetailSheet UI', () =>
           },
         })
       }
+      if (url === '/api/internal-inventory/mobile-flows') {
+        return Response.json({ broken: [], proven: [{ deviceId: 'dev-s22', platform: 'tiktok' }], lastJobs: [] })
+      }
       return Response.json({ connections })
     })
     vi.stubGlobal('fetch', fetcher)
@@ -293,8 +296,9 @@ describe('InternalInventoryConnections Wadah Grup & DeviceDetailSheet UI', () =>
     expect(screen.getByText('A54 Studio')).toBeTruthy()
     expect(screen.getByText('Redmi Cadangan')).toBeTruthy()
 
-    // Front card shows Calibrated on healthy platforms and Error on Shopee where check_failed occurred.
-    expect(screen.getAllByText('Calibrated').length).toBeGreaterThan(0)
+    // Front card only claims Calibrated where uploading was proven, and Error on Shopee where check_failed occurred.
+    expect(await screen.findAllByText('Calibrated')).toHaveLength(1)
+    expect(screen.getAllByText('Belum siap').length).toBeGreaterThan(0)
     expect(screen.getAllByText('Error').length).toBeGreaterThan(0)
 
     // Click S22 card -> opens Mobile Phone Sheet without battery percentage.

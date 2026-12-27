@@ -247,7 +247,7 @@ const CALIBRATION_RULES: Record<MobileFlowKind, readonly string[]> = {
   ],
   upload_post: [
     'First wait until livou_get_phone_flows shows run.mediaReady = true for this run: the connector is copying the example video to the gallery.',
-    'The connector always opens the app freshly on the right account before step one. Begin every attempt the same way: mobile_terminate_app, then mobile_launch_app.',
+    'The connector always opens the app freshly before step one. Practice runs on whichever account is signed in; none has to be linked. Begin every attempt the same way: mobile_terminate_app, then mobile_launch_app.',
     ...COMMON_RULES,
     'Use the caption and product names of sampleUpload while practising. The saved steps never contain them; real uploads fill in their own.',
     'Stop in front of the publish button. Describe it in the last step with publish and never press it; such taps are refused.',

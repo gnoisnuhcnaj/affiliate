@@ -17,7 +17,7 @@ HP baru juga terhambat dua hal: langkah dari HP lain hanya dipinjam bila sudah d
 4. **Agent hanya mengirim langkah yang berubah** (`fix`, `remove`), bukan seluruh daftar.
 5. **Hasil ditunggu, bukan ditanyakan berulang:** `livou_get_phone_try` menahan jawaban sampai 45 detik dan selalu menyebut satu hal berikutnya yang harus dilakukan.
 6. **Aturan menulis langkah berlaku umum:** ID, lalu tulisan tombol dalam bahasa Indonesia dan Inggris; tidak pernah posisi, merek, atau ukuran layar.
-7. **Video contoh boleh dari akun lain**, karena uji tidak pernah menerbitkan. Akun aplikasinya tetap harus tertaut ke HP.
+7. **Uji tidak bergantung pada akun**, karena uji tidak pernah menerbitkan. Video contoh boleh dari akun mana saja, tidak ada akun yang perlu ditautkan ke HP, dan aplikasi PC tidak mencocokkan akun yang login. Cukup aplikasinya terpasang dan sudah login. Upload sungguhan tetap wajib di akun yang benar ([ADR-0101](0101-tidak-posting-bila-akun-aktif-tidak-terbaca.md)). Versi pertama keputusan ini masih mensyaratkan akun tertaut; dihapus di hari yang sama setelah dicoba di HP kedua.
 
 ## Konsekuensi
 
