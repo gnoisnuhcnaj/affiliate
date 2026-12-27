@@ -280,6 +280,17 @@ export const mobileFlowUploadSchema = z.strictObject({
 
 export type MobileFlowUpload = z.infer<typeof mobileFlowUploadSchema>
 
+/**
+ * What to type in Shopee's product search. Several shops can sell a product under the same name,
+ * so the brand goes along unless the name already has it.
+ */
+export function shopeeSearchName(product: { brand: string; name: string }): string {
+  const brand = product.brand.trim()
+  const name = product.name.trim()
+  const hasBrand = !brand || name.toLowerCase().includes(brand.toLowerCase())
+  return (hasBrand ? name : `${brand} ${name}`).slice(0, 250)
+}
+
 /** Whether these steps put everything this platform needs in the app. */
 export function canFlowUpload(platform: string, steps: readonly MobileFlowStep[]): boolean {
   return !flowNeedsProducts(platform) || steps.some((step) => step.action.do === 'tap_product')

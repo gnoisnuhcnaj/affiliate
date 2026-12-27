@@ -697,6 +697,19 @@ export function detectScreenLocked(elements: readonly ScreenElement[]): boolean 
   return !hasTargetAppNode
 }
 
+/**
+ * Only Android's own bars came back, nothing of the app. Seen on a real phone while Shopee played a
+ * live stream: the read "succeeds", yet it says nothing about what is on screen.
+ */
+export function isAppScreenUnread(elements: readonly ScreenElement[]): boolean {
+  const identifiers = elements.map((element) => element.identifier).filter(Boolean)
+  return (
+    identifiers.length > 0 &&
+    identifiers.every((identifier) => identifier.startsWith('com.android.systemui:')) &&
+    !detectScreenLocked(elements)
+  )
+}
+
 const STANDALONE_LOGIN_CTA_PATTERN =
   /^(?:log\s*in|sign\s*in|log\s*in\s+to\s+\w+|sign\s*in\s+to\s+\w+|log\s*in\s*(?:or|\/)\s*sign\s*up|sign\s*up|create(?:\s+new)?\s+account|masuk|daftar|masuk\s*(?:\/|atau)\s*daftar|buat\s+akun(?:\s+baru)?|login\s+sekarang|masuk\s+sekarang)(?:[.!])?$/i
 
@@ -765,6 +778,18 @@ function detectAccountMismatch(
   }
   if (handles.size === 0 || handles.has(expected)) return null
   return [...handles][0] ?? null
+}
+
+/** Shopee writes the username without "@" and only on its own profile page. */
+function extractShopeeProfileHandle(
+  elements: readonly ScreenElement[],
+  calibration?: MobileCalibrationConfig,
+): string | null {
+  const calibrated = compileRoleOverrideMatchers(calibration, 'shopee', 'profileHandle')
+  const label =
+    elements.find((element) => calibrated.some((matcher) => matchesCompiledMatcher(element, matcher))) ??
+    elements.find((element) => /\blabelUserName\b/.test(element.identifier))
+  return label?.text.trim().replace(/^@+/, '').toLowerCase() || null
 }
 
 const INSTAGRAM_PROFILE_TITLE_PATTERN = /com\.instagram\.android:id\/action_bar_title\b/i
@@ -1220,6 +1245,50 @@ function findProfileTab(
   return exactTab ?? (exactOnly ? null : findElement(candidates, PROFILE_TAB_PATTERNS))
 }
 
+/**
+ * Opens the app's Profile tab. `opened` is false when the tab never showed up; `elements` is then
+ * the last screen that was read, empty when nothing could be read.
+ *
+ * Shopee often starts inside a live stream that hides its tab bar and is hard to read. One BACK
+ * leads from there to its home screen (measured on a Galaxy A30); more than one could leave the app.
+ */
+async function openProfileTab(phone: {
+  platform: CalibrationPlatform
+  calibration: MobileCalibrationConfig | undefined
+  exactOnly?: boolean
+  /** How often the app is opened before giving up. */
+  attempts: number
+  /** Whether this screen already is the profile page, for apps that reopen where they were left. */
+  isProfile: (elements: readonly ScreenElement[]) => boolean
+  read: () => Promise<ScreenElement[]>
+  tap: (element: ScreenElement) => Promise<boolean>
+  back: () => Promise<void>
+  relaunch: () => Promise<void>
+  settle: () => Promise<void>
+}): Promise<{ opened: boolean; elements: ScreenElement[] }> {
+  let elements: ScreenElement[] = []
+  for (let attempt = 0; attempt < phone.attempts; attempt += 1) {
+    if (attempt > 0) await phone.relaunch()
+    for (let look = 0; look < 2; look += 1) {
+      if (look > 0) {
+        if (phone.platform === 'shopee') await phone.back()
+        await phone.settle()
+      }
+      elements = await phone.read()
+      const tab = findProfileTab(elements, phone.platform, phone.calibration, phone.exactOnly)
+      if (tab) {
+        if (!(await phone.tap(tab))) return { opened: false, elements }
+        await phone.settle()
+        return { opened: true, elements: await phone.read() }
+      }
+      if (phone.isProfile(elements)) return { opened: true, elements }
+      // A locked phone or a login page has no tabs either; looking longer will not change that.
+      if (detectScreenLocked(elements) || detectLoginWall(elements, [])) return { opened: false, elements }
+    }
+  }
+  return { opened: false, elements }
+}
+
 function findProfilePostTile(elements: readonly ScreenElement[]): ScreenElement | null {
   const isIgnoredProfileElement = (element: ScreenElement): boolean => {
     if (/(?:drafts_thumbnail|drafts_text|profile_tab_icon_view)/i.test(element.identifier)) return true
@@ -1241,16 +1310,24 @@ export function isCameraGalleryTile(element: ScreenElement): boolean {
 }
 
 /**
- * True when a visible search result shares at least half of the significant words of the
- * registry name. Marketplace titles rarely equal the registry name, but an unrelated
- * recommendation must never be attached to an affiliate post.
+ * The search result that shares the most words with the product, the first one on a tie. Shop titles
+ * add or drop words, and other shops sell a product under the same name, so the first loose match
+ * is not good enough.
  */
-export function resemblesProductName(title: string, productName: string): boolean {
-  const words = productName.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []
-  const haystack = title.toLowerCase()
-  if (words.length === 0) return haystack.includes(productName.trim().toLowerCase())
-  const hits = words.filter((word) => haystack.includes(word)).length
-  return hits > 0 && hits * 2 >= words.length
+export function pickProductTitle(candidates: readonly ScreenElement[], productName: string): ScreenElement | null {
+  const words = [...new Set(productName.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])]
+  const titleOf = (element: ScreenElement) => `${element.text} ${element.label}`.toLowerCase()
+  if (words.length === 0) {
+    const wanted = productName.trim().toLowerCase()
+    return candidates.find((element) => titleOf(element).includes(wanted)) ?? null
+  }
+  let best: { element: ScreenElement; hits: number } | null = null
+  for (const element of candidates) {
+    const title = titleOf(element)
+    const hits = words.filter((word) => title.includes(word)).length
+    if (hits * 2 >= words.length && hits > (best?.hits ?? 0)) best = { element, hits }
+  }
+  return best?.element ?? null
 }
 
 export function findFirstGalleryVideo(
@@ -1639,7 +1716,10 @@ export function createDefaultMobileMcpUploadDriver(
         signal,
       )
       if (!result.isError) {
-        return parseScreenElements(extractResultText(result))
+        const elements = parseScreenElements(extractResultText(result))
+        if (attempt >= 2 || !isAppScreenUnread(elements)) return elements
+        if (stepDelayMs > 0) await delay(stepDelayMs, signal)
+        continue
       }
       const message = extractResultText(result) || 'Gagal membaca elemen layar HP'
       if (attempt < 2 && TRANSIENT_UI_DUMP_ERROR_PATTERN.test(message)) {
@@ -1713,9 +1793,13 @@ export function createDefaultMobileMcpUploadDriver(
   > {
     const expectedHandle = expectedUsername.trim().replace(/^@+/, '').toLowerCase()
     const findMismatch = (list: readonly ScreenElement[], username: string): string | null => {
-      if (platform !== 'instagram') return detectAccountMismatch(list, username)
-      // Instagram shows the active handle without "@" in the profile title.
-      const active = extractInstagramTitleHandle(list)
+      // Both show the active handle without "@", where the general check would miss it.
+      const active =
+        platform === 'instagram'
+          ? extractInstagramTitleHandle(list)
+          : platform === 'shopee'
+            ? extractShopeeProfileHandle(list, calibration)
+            : null
       if (active) return active === expectedHandle ? null : active
       return detectAccountMismatch(list, username)
     }
@@ -1792,42 +1876,113 @@ export function createDefaultMobileMcpUploadDriver(
 
   /**
    * Home feeds never show who is logged in, so read it from the Profile tab and switch when the
-   * phone's other slot is active (ADR-0081). An unreadable handle is not treated as a mismatch.
+   * phone's other slot is active (ADR-0081). A post on the wrong account cannot be taken back, so
+   * an account that could not be read stops the job too (ADR-0101).
    */
   async function confirmActiveAccount(
     job: ClaimedMobileUploadJob,
     packageName: string,
     calibration: MobileCalibrationConfig | undefined,
     signal?: AbortSignal,
-  ): Promise<{ ok: true } | { ok: false; mismatchedHandle: string }> {
+  ): Promise<{ ok: true } | { ok: false; failureCode: string; failureMessage: string }> {
     // Facebook only exposes a display name, which cannot be compared with the registry handle.
     if (stepDelayMs <= 0 || job.platform === 'facebook') return { ok: true }
-    await invokeTool(job.deviceSerial, 'mobile_terminate_app', { packageName }, signal).catch(() => {})
-    await delay(800, signal)
-    const launched = await invokeTool(job.deviceSerial, 'mobile_launch_app', { packageName }, signal)
-    if (launched.isError) return { ok: true }
-    await waitAtLeast(4500, signal)
-    let elements = await inspectScreen(job.deviceSerial, signal)
-    if (elements.some((el) => /popup_banner_image/i.test(el.identifier))) {
-      await invokeTool(job.deviceSerial, 'mobile_press_button', { button: 'BACK' }, signal).catch(() => {})
-      await waitAtLeast(1500, signal)
-      elements = await inspectScreen(job.deviceSerial, signal)
+    const expected = job.expectedUsername.trim().replace(/^@+/, '').toLowerCase()
+    // Only the account's own name counts: a bio may well mention the account we are looking for.
+    const activeHandle = (list: readonly ScreenElement[]): string | null => {
+      if (job.platform === 'shopee') return extractShopeeProfileHandle(list, calibration)
+      const handle =
+        (job.platform === 'instagram' ? extractInstagramTitleHandle(list) : null) ??
+        extractActiveProfileHandle(list, job.platform, calibration)
+      return handle?.trim().replace(/^@+/, '').toLowerCase() ?? null
     }
-    const profileTab = findProfileTab(elements, job.platform, calibration, true)
-    if (!profileTab) return { ok: true }
-    const tapped = await tapElement(job.deviceSerial, profileTab, signal)
-    if (tapped.isError) return { ok: true }
-    await waitAtLeast(2500, signal)
-    elements = await inspectScreen(job.deviceSerial, signal)
-    const check = await ensureTargetAccountActive(
-      job.deviceSerial,
-      job.expectedUsername,
-      elements,
-      signal,
-      job.platform,
+    const start = async () => {
+      await invokeTool(job.deviceSerial, 'mobile_terminate_app', { packageName }, signal).catch(() => {})
+      await delay(800, signal)
+      const launched = await invokeTool(job.deviceSerial, 'mobile_launch_app', { packageName }, signal)
+      await waitAtLeast(4500, signal)
+      return !launched.isError
+    }
+    // Launching is tried again by the job itself, which then reports the real reason.
+    if (!(await start())) return { ok: true }
+    const read = () =>
+      inspectScreen(job.deviceSerial, signal).catch(() => {
+        signal?.throwIfAborted()
+        return []
+      })
+
+    const profile = await openProfileTab({
+      platform: job.platform,
       calibration,
-    )
-    return check.ok ? { ok: true } : { ok: false, mismatchedHandle: check.mismatchedHandle }
+      exactOnly: true,
+      attempts: 2,
+      isProfile: (list) => job.platform === 'shopee' && extractShopeeProfileHandle(list, calibration) !== null,
+      read,
+      tap: async (element) => !(await tapElement(job.deviceSerial, element, signal)).isError,
+      back: async () => {
+        await invokeTool(job.deviceSerial, 'mobile_press_button', { button: 'BACK' }, signal).catch(() => {})
+      },
+      relaunch: async () => void (await start()),
+      settle: () => waitAtLeast(2500, signal),
+    })
+    let elements = profile.elements
+    if (profile.opened) {
+      // Apps like to put questions of their own on top of the profile, and the name loads late.
+      for (let look = 0; look < 3 && !activeHandle(elements); look += 1) {
+        const uncovered = await dismissBlockingPopupIfNeeded(
+          job.deviceSerial,
+          elements,
+          [],
+          signal,
+          job.platform,
+          calibration,
+        ).catch(() => elements)
+        if (uncovered === elements) await waitAtLeast(2500, signal)
+        elements = uncovered === elements ? await read() : uncovered
+      }
+      if (activeHandle(elements) === expected) return { ok: true }
+      const other = activeHandle(elements)
+      if (other) {
+        const check = await ensureTargetAccountActive(
+          job.deviceSerial,
+          job.expectedUsername,
+          elements,
+          signal,
+          job.platform,
+          calibration,
+        )
+        elements = check.elements
+        if (check.ok && !activeHandle(elements)) {
+          await waitAtLeast(2500, signal)
+          elements = await read()
+        }
+        if (check.ok && activeHandle(elements) === expected) return { ok: true }
+        return {
+          ok: false,
+          failureCode: 'account_switch_failed',
+          failureMessage: `Gagal pindah profil ke @${job.expectedUsername} (masih aktif @${activeHandle(elements) ?? other}) — pastikan akun sudah login di Slot HP`,
+        }
+      }
+    }
+    if (detectScreenLocked(elements)) {
+      return {
+        ok: false,
+        failureCode: 'device_screen_locked',
+        failureMessage: 'Layar HP terkunci — matikan kunci layar, lalu jadwalkan ulang',
+      }
+    }
+    if (detectLoginWall(elements, [])) {
+      return {
+        ok: false,
+        failureCode: 'login_required',
+        failureMessage: `Aplikasi ${job.platform} belum login untuk akun @${job.expectedUsername}`,
+      }
+    }
+    return {
+      ok: false,
+      failureCode: 'account_unverified',
+      failureMessage: `Belum diposting: akun yang aktif di ${job.platform} tidak terbaca, jadi belum pasti @${job.expectedUsername}. Buka profilnya di HP, lalu jadwalkan ulang`,
+    }
   }
 
   async function waitUntilElement<T>(
@@ -1943,11 +2098,9 @@ export function createDefaultMobileMcpUploadDriver(
       await waitAtLeast(2000, signal)
       elements = await inspectScreen(serial, signal)
 
-      const normalizedQuery = productName.toLowerCase()
       const isResultTitle = (el: ScreenElement) => !/edittext/i.test(el.type) && (el.y ?? 0) > 500
       const findResultTitle = (list: readonly ScreenElement[]) =>
-        list.find((el) => isResultTitle(el) && `${el.text} ${el.label}`.toLowerCase().includes(normalizedQuery)) ??
-        list.find((el) => isResultTitle(el) && resemblesProductName(`${el.text} ${el.label}`, productName))
+        pickProductTitle(list.filter(isResultTitle), productName)
       const hasMatchingTitle = (list: readonly ScreenElement[]) => Boolean(findResultTitle(list))
       const hasNoResults = elements.some((el) => /hasil\s+tidak\s+ditemukan/i.test(`${el.text} ${el.label}`))
       if (hasNoResults || !hasMatchingTitle(elements)) {
@@ -2668,11 +2821,7 @@ export function createDefaultMobileMcpUploadDriver(
         }
         const activeAccount = await confirmActiveAccount(job, packageName, calibration, signal)
         if (!activeAccount.ok) {
-          return withScreenshot(
-            'failed',
-            'account_switch_failed',
-            `Gagal pindah profil ke @${job.expectedUsername} (masih aktif @${activeAccount.mismatchedHandle}) — pastikan akun sudah login di Slot HP`,
-          )
+          return withScreenshot('failed', activeAccount.failureCode, activeAccount.failureMessage)
         }
         const openRes = await invokeTool(
           job.deviceSerial,
@@ -2931,11 +3080,7 @@ export function createDefaultMobileMcpUploadDriver(
         }
         const activeAccount = await confirmActiveAccount(job, packageName, calibration, signal)
         if (!activeAccount.ok) {
-          return withScreenshot(
-            'failed',
-            'account_switch_failed',
-            `Gagal pindah profil ke @${job.expectedUsername} (masih aktif @${activeAccount.mismatchedHandle}) — pastikan akun sudah login di Slot HP`,
-          )
+          return withScreenshot('failed', activeAccount.failureCode, activeAccount.failureMessage)
         }
         const openRes = await invokeTool(
           job.deviceSerial,
@@ -3087,11 +3232,7 @@ export function createDefaultMobileMcpUploadDriver(
 
       const activeAccount = await confirmActiveAccount(job, packageName, calibration, signal)
       if (!activeAccount.ok) {
-        return withScreenshot(
-          'failed',
-          'account_switch_failed',
-          `Gagal pindah profil ke @${job.expectedUsername} (masih aktif @${activeAccount.mismatchedHandle}) — pastikan akun sudah login di Slot HP`,
-        )
+        return withScreenshot('failed', activeAccount.failureCode, activeAccount.failureMessage)
       }
       if (stepDelayMs > 0) {
         // Force-stop any stale cached activity (e.g. half-finished Gallery/Editor)
@@ -3115,7 +3256,17 @@ export function createDefaultMobileMcpUploadDriver(
       }
       await waitAtLeast(job.platform === 'tiktok' || job.platform === 'shopee' ? 4500 : 3000, signal)
 
-      let elements = await inspectScreen(job.deviceSerial, signal)
+      // Shopee may start in a live stream that cannot be read; one BACK leads to its home screen.
+      const leaveLiveStream =
+        job.platform === 'shopee'
+          ? async (attempt: number) => {
+              if (attempt === 0) {
+                await invokeTool(job.deviceSerial, 'mobile_press_button', { button: 'BACK' }, signal).catch(() => {})
+              }
+              await (stepDelayMs > 0 ? waitAtLeast(2500, signal) : stepPause(signal))
+            }
+          : undefined
+      let elements = await inspectScreen(job.deviceSerial, signal, leaveLiveStream)
       if (detectScreenLocked(elements)) {
         return withScreenshot(
           'failed',
@@ -4698,7 +4849,10 @@ export function createDefaultDeviceAccountChecker(
         signal,
       )
       if (!result.isError) {
-        return parseScreenElements(extractResultText(result))
+        const elements = parseScreenElements(extractResultText(result))
+        if (attempt > 0 || !isAppScreenUnread(elements)) return elements
+        await pause(signal)
+        continue
       }
       const message = extractResultText(result) || 'Gagal membaca elemen layar HP'
       if (attempt === 0 && TRANSIENT_UI_DUMP_ERROR_PATTERN.test(message)) {
@@ -4763,7 +4917,57 @@ export function createDefaultDeviceAccountChecker(
           }
           if (stepDelayMs > 0) await delay(Math.max(stepDelayMs, 2200), signal)
 
-          let elements = await inspect(check.deviceSerial, signal)
+          const createPatterns = resolveRolePatterns(
+            platform,
+            'create',
+            CREATE_PATTERNS[platform],
+            calibration,
+          )
+          let unreadable: unknown
+          const { opened, elements } = await openProfileTab({
+            platform,
+            calibration,
+            attempts: platform === 'shopee' ? 2 : 1,
+            // Away from its profile page Shopee shows other people's names, such as a live host's.
+            isProfile: (list) =>
+              platform === 'shopee'
+                ? extractShopeeProfileHandle(list, calibration) !== null
+                : extractActiveProfileHandle(list, platform, calibration) !== null,
+            read: async () => {
+              try {
+                const screen = await inspect(check.deviceSerial, signal)
+                unreadable = undefined
+                return screen
+              } catch (error) {
+                signal?.throwIfAborted()
+                unreadable = error
+                return []
+              }
+            },
+            tap: async (element) => {
+              const point = element.ref ? { ref: element.ref } : { x: element.x, y: element.y }
+              const tapped = await invokeTool(
+                check.deviceSerial,
+                'mobile_click_on_screen_at_coordinates',
+                point,
+                signal,
+              )
+              return !tapped.isError
+            },
+            back: async () => {
+              await invokeTool(check.deviceSerial, 'mobile_press_button', { button: 'BACK' }, signal).catch(
+                () => {},
+              )
+            },
+            relaunch: async () => {
+              await invokeTool(check.deviceSerial, 'mobile_launch_app', { packageName }, signal).catch(() => {})
+              if (stepDelayMs > 0) await delay(Math.max(stepDelayMs, 2200), signal)
+            },
+            settle: async () => {
+              if (stepDelayMs > 0) await delay(Math.max(stepDelayMs, 2000), signal)
+            },
+          })
+          if (unreadable) throw unreadable
           if (detectScreenLocked(elements)) {
             results.push({
               platform,
@@ -4774,58 +4978,19 @@ export function createDefaultDeviceAccountChecker(
             })
             continue
           }
-
-          if (elements.some((el) => /popup_banner_image/i.test(el.identifier))) {
-            await invokeTool(check.deviceSerial, 'mobile_press_button', { button: 'BACK' }, signal).catch(() => {})
-            await pause(signal)
-            elements = await inspect(check.deviceSerial, signal)
+          const handle = opened ? extractActiveProfileHandle(elements, platform, calibration) : null
+          if (!handle && detectLoginWall(elements, createPatterns)) {
+            results.push({
+              platform,
+              appInstalled: true,
+              loginState: 'logged_out',
+              activeHandle: null,
+              statusMessage: 'Aplikasi meminta login ulang di HP',
+            })
+            continue
           }
-
-          const createPatterns = resolveRolePatterns(
-            platform,
-            'create',
-            CREATE_PATTERNS[platform],
-            calibration,
-          )
-          const profileTab = findProfileTab(elements, platform, calibration)
-          let handle: string | null = null
-
-          if (profileTab) {
-            const tapArgs = profileTab.ref
-              ? { ref: profileTab.ref }
-              : { x: profileTab.x, y: profileTab.y }
-            await invokeTool(
-              check.deviceSerial,
-              'mobile_click_on_screen_at_coordinates',
-              tapArgs,
-              signal,
-            ).catch(() => {})
-            if (stepDelayMs > 0) await delay(Math.max(stepDelayMs, 2000), signal)
-            elements = await inspect(check.deviceSerial, signal)
-            handle = extractActiveProfileHandle(elements, platform, calibration)
-            if (!handle && detectLoginWall(elements, createPatterns)) {
-              results.push({
-                platform,
-                appInstalled: true,
-                loginState: 'logged_out',
-                activeHandle: null,
-                statusMessage: 'Aplikasi meminta login ulang di HP',
-              })
-              continue
-            }
-          } else {
-            handle = extractActiveProfileHandle(elements, platform, calibration)
-            if (!handle && detectLoginWall(elements, createPatterns)) {
-              results.push({
-                platform,
-                appInstalled: true,
-                loginState: 'logged_out',
-                activeHandle: null,
-                statusMessage: 'Aplikasi meminta login ulang di HP',
-              })
-              continue
-            }
-          }
+          if (!handle && isAppScreenUnread(elements)) throw new Error('Layar aplikasi tidak terbaca')
+          if (!opened && platform === 'shopee') throw new Error('Tab Saya di Shopee tidak ditemukan')
 
           results.push({
             platform,

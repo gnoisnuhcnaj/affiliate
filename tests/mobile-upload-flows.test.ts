@@ -225,7 +225,7 @@ describe('teaching a phone to upload', () => {
   it('puts an example video on the phone before the agent starts, and takes it off afterwards', async () => {
     const started = await startFlowCalibration(db, SCOPE, 'Claude', clock)
     expect(started.sampleUpload).toMatchObject({
-      contentCode: '001-R', caption: CAPTION, productNames: ['Lip Tint Velvet'], expectedUsername: 'sliceoflivou',
+      contentCode: '001-R', caption: CAPTION, productNames: ['Livou Lip Tint Velvet'], expectedUsername: 'sliceoflivou',
     })
     expect((await uploadFlow()).run).toMatchObject({ status: 'running', mediaReady: false })
 

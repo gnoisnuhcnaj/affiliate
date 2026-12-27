@@ -303,6 +303,60 @@ describe('active account is confirmed on the Profile tab before posting (ADR-008
     expect(result).not.toMatchObject({ failureCode: 'account_switch_failed' })
   })
 
+  /** A phone whose profile page is given; everything else leads to a home screen with tabs. */
+  async function runWithProfile(platform: 'tiktok' | 'instagram', pages: unknown[][]) {
+    vi.useFakeTimers()
+    let page = -1
+    const tapped: number[] = []
+    const invoke: MobileToolInvoker = async (_serial, tool, args) => {
+      const ok = (text: string) => ({ content: [{ type: 'text' as const, text }] })
+      if (tool === 'mobile_list_apps') return ok(JSON.stringify(['com.ss.android.ugc.trill', 'com.instagram.android']))
+      if (tool === 'mobile_launch_app') page = -1
+      if (tool === 'mobile_click_on_screen_at_coordinates') {
+        tapped.push(Number(args.x))
+        page = Math.min(page + 1, pages.length - 1)
+      }
+      if (tool === 'mobile_list_elements_on_screen') {
+        return ok(JSON.stringify(page < 0 ? (platform === 'tiktok' ? home : igHome) : pages[page]))
+      }
+      return ok('ok')
+    }
+    let done = false
+    const driver = createDefaultMobileMcpUploadDriver(invoke, { stepDelayMs: 1, stepJitterMs: 0 })
+    const promise = driver(makeJob(platform), makeStaged()).finally(() => {
+      done = true
+    })
+    for (let i = 0; i < 120 && !done; i += 1) await vi.advanceTimersByTimeAsync(3000)
+    return { result: await promise, tapped }
+  }
+
+  it('is not fooled by a bio that mentions the scheduled account', async () => {
+    const { result } = await runWithProfile('instagram', [
+      [
+        { type: 'TextView', text: 'livou.official', identifier: 'com.instagram.android:id/action_bar_title', coordinates: at(332, 83) },
+        { type: 'View', identifier: 'com.instagram.android:id/profile_header_container', coordinates: at(0, 230) },
+        { type: 'TextView', text: 'fun side: @sliceoflivou', coordinates: at(42, 583) },
+        { type: 'TextView', text: 'sliceoflivou', identifier: 'com.instagram.android:id/igds_prism_chip_label', coordinates: at(106, 784) },
+      ],
+    ])
+    expect(result).toMatchObject({ outcome: 'failed', failureCode: 'account_switch_failed', failureMessage: expect.stringContaining('@livou.official') })
+  })
+
+  it('declines a question TikTok put on top of the profile, then reads the account', async () => {
+    const { result, tapped } = await runWithProfile('tiktok', [
+      [
+        { type: 'TextView', text: 'Give TikTok access to your Facebook friends list and email?', coordinates: at(225, 915) },
+        { type: 'Button', text: 'OK', coordinates: at(540, 1319) },
+        { type: 'Button', text: 'Don\u2019t allow', coordinates: at(172, 1319) },
+      ],
+      [{ type: 'TextView', text: '@sliceoflivou', identifier: 'com.ss.android.ugc.trill:id/taw', coordinates: at(42, 360) }],
+    ])
+    expect(result).not.toMatchObject({ failureCode: 'account_unverified' })
+    expect(result).not.toMatchObject({ failureCode: 'account_switch_failed' })
+    // The second tap answers the question: "Don't allow", never "OK".
+    expect(tapped[1]).toBeLessThan(400)
+  })
+
   it.each(['tiktok', 'instagram'] as const)('%s never opens Create on another account', async (platform) => {
     const { result, screen } = await run(platform, false)
     expect(result).toMatchObject({ outcome: 'failed', failureCode: 'account_switch_failed' })

@@ -9,7 +9,7 @@ Driver HP melanjutkan alur ketika sebuah elemen tidak ditemukan, sehingga postin
 
 ## Keputusan
 
-1. **Akun aktif dibaca dari tab Profil** untuk TikTok, Instagram, dan Shopee sebelum upload, keranjang, atau komentar, karena beranda tidak menampilkan handle. Akun lain yang aktif diganti; bila gagal → `account_switch_failed`. Handle yang tidak terbaca tidak dianggap salah akun. Facebook dikecualikan karena hanya menampilkan nama.
+1. **Akun aktif dibaca dari tab Profil** untuk TikTok, Instagram, dan Shopee sebelum upload, keranjang, atau komentar, karena beranda tidak menampilkan handle. Akun lain yang aktif diganti; bila gagal → `account_switch_failed`. Handle yang tidak terbaca tidak dianggap salah akun (diubah oleh [ADR-0101](0101-tidak-posting-bila-akun-aktif-tidak-terbaca.md)). Facebook dikecualikan karena hanya menampilkan nama.
 2. **Tidak terbit** bila media (`media_not_found`), kolom caption (`caption_field_not_found`), atau keranjang Shopee (`cart_attach_failed`) tidak ditemukan.
 3. **Keranjang TikTok susulan** hanya disimpan bila setiap produk dipilih berdasarkan nama (`cart_product_not_found`). Hasil pencarian Shopee harus memuat minimal separuh kata nama produk registry.
 4. **Carousel ditolak untuk HP** di planner, dispatch, dan connector (`carousel_not_supported`): alur galeri memilih satu berkas. Terbitkan manual atau lewat Buffer sampai pemilihan banyak berkas dikalibrasi di HP nyata.

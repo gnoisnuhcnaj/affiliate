@@ -21,6 +21,7 @@ import {
   canFlowReachPost,
   canFlowUpload,
   flowNeedsProducts,
+  shopeeSearchName,
   isMobileFlowTarget,
   MOBILE_FLOW_TARGETS,
   mobileFlowStepsSchemas,
@@ -683,7 +684,7 @@ export async function listPhoneUploads(
     .slice(0, 20)
   if (videos.length === 0) return []
   const featured = await db
-    .select({ contentId: contentProducts.contentId, name: contentProducts.productName })
+    .select({ contentId: contentProducts.contentId, brand: contentProducts.brand, name: contentProducts.productName })
     .from(contentProducts)
     .where(inArray(contentProducts.contentId, videos.map((video) => video.id)))
     .orderBy(contentProducts.position)
@@ -692,7 +693,7 @@ export async function listPhoneUploads(
     const account = accountByIdentity.get(normalizeUsername(video.identity ?? ''))
     const needsProducts = flowNeedsProducts(platform)
     const productNames = needsProducts
-      ? featured.filter((row) => row.contentId === video.id).map((row) => row.name)
+      ? featured.filter((row) => row.contentId === video.id).map(shopeeSearchName)
       : []
     if (!account || (needsProducts && productNames.length === 0)) return []
     return [

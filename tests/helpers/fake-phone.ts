@@ -89,3 +89,28 @@ export function createFakePhone(setup: {
   }
   return Object.assign(phone, { invoke })
 }
+
+/**
+ * Answers the account check that runs before every upload (ADR-0101) for a phone script that only
+ * describes the upload itself: the first app start leads to a Profile tab that shows `username`.
+ */
+export function withOwnProfile(invoke: MobileToolInvoker, username = 'sliceoflivou'): MobileToolInvoker {
+  let starts = 0
+  let onProfile = false
+  const reply = (text: string) => ({ content: [{ type: 'text' as const, text }] })
+  return async (serial, tool, args, signal) => {
+    if (tool === 'mobile_terminate_app') starts += 1
+    if (starts !== 1) return invoke(serial, tool, args, signal)
+    if (tool === 'mobile_click_on_screen_at_coordinates') onProfile = true
+    if (tool !== 'mobile_list_elements_on_screen') return reply('ok')
+    const tab = { type: 'TextView', label: 'Profil', coordinates: { x: 900, y: 2100, width: 100, height: 60 } }
+    // The three places TikTok, Instagram and Shopee write the username of the open profile.
+    const names = [
+      { text: `@${username}`, identifier: 'com.ss.android.ugc.trill:id/taw' },
+      { text: username, identifier: 'com.instagram.android:id/action_bar_title' },
+      { text: '', identifier: 'com.instagram.android:id/profile_header_container' },
+      { text: username, identifier: 'labelUserName' },
+    ].map((name) => ({ type: 'TextView', ...name, coordinates: { x: 200, y: 120, width: 200, height: 40 } }))
+    return reply(JSON.stringify(onProfile ? [...names, tab] : [tab]))
+  }
+}
