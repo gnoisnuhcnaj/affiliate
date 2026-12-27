@@ -159,7 +159,13 @@ const SUGGESTED_UPLOAD_STEPS: Record<MobileMcpPlatform, readonly MobileFlowStep[
       // "Your Story" only exists here; "Next" is on the page before as well.
       action: {
         do: 'wait_for',
-        target: ['com.ss.android.ugc.trill:id/q5k', 'exact:Your Story', 'exact:Cerita Anda'],
+        target: [
+          'com.ss.android.ugc.trill:id/q5k',
+          'com.ss.android.ugc.trill:id/tv_quick_publish',
+          'exact:Your Story',
+          'exact:Story Anda',
+          'exact:Cerita Anda',
+        ],
         timeoutMs: 20_000,
       },
     },

@@ -256,6 +256,9 @@ describe('upload flow rules', () => {
     expect(problems(tap('exact:Posting'), 'upload_post')[0]).toMatch(/tidak boleh menekan tombol "posting"/)
     // Sits next to "Next" in TikTok's editor and goes public at once.
     expect(problems(tap('exact:Your Story'), 'upload_post')[0]).toMatch(/tidak boleh menekan tombol "your story"/)
+    // The same button publishes at once under another name on phones set to Indonesian.
+    expect(problems(tap('exact:Story Anda'), 'upload_post')[0]).toMatch(/tidak boleh menekan tombol "story anda"/)
+    expect(problems(tap('com.ss.android.ugc.trill:id/tv_quick_publish'), 'upload_post')[0]).toMatch(/tidak boleh menekan tombol "publish"/)
     expect(problems(tap(`${COMPOSER}/btn_post`), 'upload_post')[0]).toMatch(/"post"/)
     expect(problems(tap('exact:Simpan'), 'upload_post')).toEqual([])
     expect(problems([...UPLOAD.slice(0, 6), { ...READ_VIEWS }, UPLOAD[6]], 'upload_post')[0]).toMatch(
