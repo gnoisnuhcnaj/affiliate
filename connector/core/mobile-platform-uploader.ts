@@ -1888,12 +1888,14 @@ export function createDefaultMobileMcpUploadDriver(
     // Facebook only exposes a display name, which cannot be compared with the registry handle.
     if (stepDelayMs <= 0 || job.platform === 'facebook') return { ok: true }
     const expected = job.expectedUsername.trim().replace(/^@+/, '').toLowerCase()
-    const shown = new RegExp(
-      `(?:^|[@\\s])${expected.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:$|[^a-z0-9._-])`,
-      'i',
-    )
-    const showsExpected = (list: readonly ScreenElement[]) =>
-      list.some((element) => shown.test(element.text) || shown.test(element.label))
+    // Only the account's own name counts: a bio may well mention the account we are looking for.
+    const activeHandle = (list: readonly ScreenElement[]): string | null => {
+      if (job.platform === 'shopee') return extractShopeeProfileHandle(list, calibration)
+      const handle =
+        (job.platform === 'instagram' ? extractInstagramTitleHandle(list) : null) ??
+        extractActiveProfileHandle(list, job.platform, calibration)
+      return handle?.trim().replace(/^@+/, '').toLowerCase() ?? null
+    }
     const start = async () => {
       await invokeTool(job.deviceSerial, 'mobile_terminate_app', { packageName }, signal).catch(() => {})
       await delay(800, signal)
@@ -1925,7 +1927,22 @@ export function createDefaultMobileMcpUploadDriver(
     })
     let elements = profile.elements
     if (profile.opened) {
-      if (!showsExpected(elements)) {
+      // Apps like to put questions of their own on top of the profile, and the name loads late.
+      for (let look = 0; look < 3 && !activeHandle(elements); look += 1) {
+        const uncovered = await dismissBlockingPopupIfNeeded(
+          job.deviceSerial,
+          elements,
+          [],
+          signal,
+          job.platform,
+          calibration,
+        ).catch(() => elements)
+        if (uncovered === elements) await waitAtLeast(2500, signal)
+        elements = uncovered === elements ? await read() : uncovered
+      }
+      if (activeHandle(elements) === expected) return { ok: true }
+      const other = activeHandle(elements)
+      if (other) {
         const check = await ensureTargetAccountActive(
           job.deviceSerial,
           job.expectedUsername,
@@ -1934,21 +1951,18 @@ export function createDefaultMobileMcpUploadDriver(
           job.platform,
           calibration,
         )
-        if (!check.ok) {
-          return {
-            ok: false,
-            failureCode: 'account_switch_failed',
-            failureMessage: `Gagal pindah profil ke @${job.expectedUsername} (masih aktif @${check.mismatchedHandle}) — pastikan akun sudah login di Slot HP`,
-          }
-        }
         elements = check.elements
+        if (check.ok && !activeHandle(elements)) {
+          await waitAtLeast(2500, signal)
+          elements = await read()
+        }
+        if (check.ok && activeHandle(elements) === expected) return { ok: true }
+        return {
+          ok: false,
+          failureCode: 'account_switch_failed',
+          failureMessage: `Gagal pindah profil ke @${job.expectedUsername} (masih aktif @${activeHandle(elements) ?? other}) — pastikan akun sudah login di Slot HP`,
+        }
       }
-      // The page may still be loading its name.
-      if (!showsExpected(elements)) {
-        await waitAtLeast(2500, signal)
-        elements = await read()
-      }
-      if (showsExpected(elements)) return { ok: true }
     }
     if (detectScreenLocked(elements)) {
       return {

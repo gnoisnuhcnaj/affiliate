@@ -104,12 +104,13 @@ export function withOwnProfile(invoke: MobileToolInvoker, username = 'sliceofliv
     if (tool === 'mobile_click_on_screen_at_coordinates') onProfile = true
     if (tool !== 'mobile_list_elements_on_screen') return reply('ok')
     const tab = { type: 'TextView', label: 'Profil', coordinates: { x: 900, y: 2100, width: 100, height: 60 } }
-    const name = {
-      type: 'TextView',
-      text: username,
-      identifier: 'labelUserName',
-      coordinates: { x: 200, y: 120, width: 200, height: 40 },
-    }
-    return reply(JSON.stringify(onProfile ? [name, tab] : [tab]))
+    // The three places TikTok, Instagram and Shopee write the username of the open profile.
+    const names = [
+      { text: `@${username}`, identifier: 'com.ss.android.ugc.trill:id/taw' },
+      { text: username, identifier: 'com.instagram.android:id/action_bar_title' },
+      { text: '', identifier: 'com.instagram.android:id/profile_header_container' },
+      { text: username, identifier: 'labelUserName' },
+    ].map((name) => ({ type: 'TextView', ...name, coordinates: { x: 200, y: 120, width: 200, height: 40 } }))
+    return reply(JSON.stringify(onProfile ? [...names, tab] : [tab]))
   }
 }

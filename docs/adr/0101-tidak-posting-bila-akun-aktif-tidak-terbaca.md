@@ -15,10 +15,10 @@ Pencarian produk juga menampilkan toko lain dengan nama produk yang sama, dan ju
 
 ## Keputusan
 
-1. **Upload, keranjang, dan komentar berhenti sebelum terbit** bila username yang diharapkan tidak terlihat di halaman Profil TikTok, Instagram, atau Shopee → `account_unverified`. Aplikasi dibuka ulang sekali sebelum menyerah. Layar terkunci dan aplikasi belum login dilaporkan dengan alasannya sendiri. Facebook tetap dikecualikan.
+1. **Upload, keranjang, dan komentar berhenti sebelum terbit** bila nama akun pada halaman Profil TikTok, Instagram, atau Shopee tidak terbaca → `account_unverified`. Hanya nama milik akun itu sendiri yang dihitung; bio bisa menyebut akun lain. Pertanyaan aplikasi yang menutupi profil (misalnya akses teman Facebook di TikTok) ditolak dulu. Aplikasi dibuka ulang sekali sebelum menyerah. Layar terkunci dan aplikasi belum login dilaporkan dengan alasannya sendiri. Facebook tetap dikecualikan.
 2. **Shopee dibandingkan lewat `labelUserName`**, yang hanya ada di halaman Saya, atau elemen lain dari kalibrasi peran `profileHandle`.
 3. **Keluar dari siaran Live dengan satu BACK.** Di HP asli, 2 dari 2 percobaan sampai ke Beranda lengkap dengan bilah menu. Tidak ada koordinat buta, karena letak yang sama di siaran adalah tombol lain. BACK tidak diulang karena bisa keluar dari aplikasi.
-4. **Layar yang hanya berisi elemen `systemui` dianggap belum terbaca** dan dibaca ulang, juga di mesin Alur HP, supaya langkah opsional tidak terlewat.
+4. **Layar yang hanya berisi elemen `systemui` dianggap belum terbaca** dan dibaca ulang (terjadi di Shopee dan TikTok), juga di mesin Alur HP, supaya langkah opsional tidak terlewat.
 5. **Produk Shopee dicari bersama mereknya**, lalu dipilih judul dengan kata cocok terbanyak. Judul yang dipilih ditampilkan di langkah kalibrasi.
 
 ## Konsekuensi
