@@ -173,7 +173,7 @@ describe('AgentAiPanel Founder scoped Agent permissions & one-time URL reveal', 
     })
   })
 
-  it('reveals scoped MCP URL only inside + Hubungkan Agent dialog and never inside the right-side Agent Sheet', async () => {
+  it('never shows the connection address of an earlier website connection', async () => {
     if (!Element.prototype.hasPointerCapture) {
       Element.prototype.hasPointerCapture = () => false
     }
@@ -182,7 +182,7 @@ describe('AgentAiPanel Founder scoped Agent permissions & one-time URL reveal', 
     }
 
     const nowIso = new Date().toISOString()
-    let profiles: AgentAiProfileView[] = [
+    const profiles: AgentAiProfileView[] = [
       {
         id: 'prof-1',
         clientKind: 'antigravity',
@@ -197,34 +197,8 @@ describe('AgentAiPanel Founder scoped Agent permissions & one-time URL reveal', 
       },
     ]
 
-    const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
-      if (url === '/api/agent-ai/profiles' && init?.method === 'POST') {
-        const body = JSON.parse(String(init.body)) as Record<string, unknown>
-        if (body.action === 'create') {
-          const created: AgentAiProfileView = {
-            id: 'prof-2',
-            clientKind: 'antigravity',
-            clientName: 'Antigravity',
-            label: 'Riset Konten',
-            permissions: createDefaultAgentPermissions(),
-            durationValue: '7d',
-            durationLabel: '7 hari',
-            expiresAt: null,
-            createdAt: nowIso,
-            updatedAt: nowIso,
-          }
-          profiles = [created, ...profiles]
-          return Response.json(
-            {
-              ok: true,
-              profile: created,
-              connectionUrl: 'https://affiliate.livougroup.com/api/mcp/s/ag_secret_once',
-            },
-            { status: 201 },
-          )
-        }
-      }
       if (url === '/api/agent-ai/profiles') {
         return Response.json({ profiles })
       }
@@ -251,21 +225,39 @@ describe('AgentAiPanel Founder scoped Agent permissions & one-time URL reveal', 
     expect(within(sheet).getByText('Computer & Mobile Phone')).toBeTruthy()
     expect(within(sheet).queryByLabelText('Alamat atau perintah koneksi Agent')).toBeNull()
 
-    // Close Sheet via Escape, then open + Hubungkan Agent dialog and create a connection -> reveals URL once.
-    fireEvent.keyDown(sheet, { key: 'Escape' })
-    fireEvent.click(screen.getByRole('button', { name: '+ Hubungkan Agent' }))
-    const createDialog = await screen.findByRole('dialog')
-    // The phone comes with its own guide; website data keeps its safe defaults behind one button.
-    fireEvent.click(await within(createDialog).findByRole('button', { name: /Membaca data website/ }))
-    expect(within(createDialog).queryByLabelText('Akses Overview')).toBeNull()
-    fireEvent.click(within(createDialog).getByRole('button', { name: 'Atur izin' }))
-    expect(await within(createDialog).findByLabelText('Akses Overview')).toBeTruthy()
-    fireEvent.click(within(createDialog).getByRole('button', { name: 'Buat dan salin' }))
+  })
 
-    const urlInput = (await within(createDialog).findByLabelText(
-      'Alamat atau perintah koneksi Agent',
-    )) as HTMLInputElement
-    expect(urlInput.value).toBe('https://affiliate.livougroup.com/api/mcp/s/ag_secret_once')
+  it('starts with one button, then shows the connection with its settings in place', async () => {
+    let grants: unknown[] = []
+    const posts: unknown[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        posts.push(JSON.parse(String(init.body)))
+        return new Response(null, { status: posts.length === 1 ? 200 : 500 })
+      }
+      return String(input).includes('/api/agent-mcp/')
+        ? Response.json({ grants, mcpUrl: 'https://example.test/mcp', mayGiveWebsiteData: true })
+        : Response.json({ profiles: [], connections: [] })
+    }))
+    const { unmount } = render(<AgentAiPanel />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Hubungkan' }))
+    expect(await screen.findByRole('dialog')).toBeTruthy()
+    // One connection does everything, so there is nothing to choose first.
+    expect(screen.queryByText('Aplikasi Agent')).toBeNull()
+    unmount()
+
+    grants = [{ id: 'g1', clientName: 'Claude', workspaceName: 'Kantor', deviceNames: ['Galaxy A30'], scope: 'devices:control', expiresAt: '2099-01-01T00:00:00.000Z', websiteData: false }]
+    render(<AgentAiPanel />)
+    const data = await screen.findByRole('switch', { name: 'Data website untuk Claude' })
+    expect(screen.getByText('Galaxy A30')).toBeTruthy()
+    fireEvent.click(data)
+    await waitFor(() => expect(data.getAttribute('aria-checked')).toBe('true'))
+    expect(posts).toEqual([{ action: 'website_access', delegationId: 'g1', allowed: true }])
+    // A change that was not saved must not look saved.
+    await waitFor(() => expect((data as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(data)
+    await waitFor(() => expect(posts).toHaveLength(2))
+    await waitFor(() => expect(data.getAttribute('aria-checked')).toBe('true'))
   })
 })
 

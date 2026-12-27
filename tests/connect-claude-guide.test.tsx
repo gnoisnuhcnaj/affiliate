@@ -58,7 +58,7 @@ it('keeps the address on screen when copying fails, and says when phone control 
   fireEvent.click(screen.getByRole('button', { name: 'Salin' }))
   await wait()
   expect(screen.getByText(/Belum tersalin/)).toBeTruthy()
-  expect((screen.getByLabelText('Salin alamat HP Anda') as HTMLInputElement).value).toBe(URL_MCP)
+  expect((screen.getByLabelText('Salin alamat ini') as HTMLInputElement).value).toBe(URL_MCP)
   cleanup()
 
   status = 503

@@ -1,17 +1,26 @@
 import 'server-only'
 import { and, eq } from 'drizzle-orm'
 import { cookies } from 'next/headers'
+import { z } from 'zod'
 import type { DbConnection } from '@/db'
 import { iamMemberships, teamMembers } from '@/db/schema'
 import { memberColumns, memberToView } from '@/lib/api-team'
 import { SESSION_COOKIE } from '@/lib/dashboard-auth'
 import { AGENT_NATIVE_PENDING_COOKIE } from '@/lib/agent-auth/pending'
 import { handleAgentBrowserRequest } from '@/lib/agent-auth/browser'
+import { listWebsiteAccess, setWebsiteAccess } from '@/lib/agent-website-access'
+import { readAuthJson, sameOriginMutation } from '@/lib/auth/request-security'
 import { AGENT_CONTROL_SCOPE } from '@/lib/agent-auth/contract'
 import { canManageDeviceConnections } from '@/lib/pages'
 import { resolveWorkspaceSession } from '@/lib/workspaces/session'
 import type { NativeControlRuntime } from './native-control-runtime'
 import { nativeControlWorkspaceIdSchema } from './native-control-connector'
+
+const websiteAccessSchema = z.strictObject({
+  action: z.literal('website_access'),
+  delegationId: z.string().regex(/^[A-Za-z0-9_-]{1,100}$/),
+  allowed: z.boolean(),
+})
 
 /** Browser consent/revocation for native control. It reuses the reviewed consent engine but is a
  * separate wrapper: only the control scope is allowed, the workspace must equal the configured
@@ -67,10 +76,35 @@ export async function handleNativeControlBrowserRequest(request: Request, runtim
   if (!canManageDeviceConnections(member)) {
     return Response.json({ error: 'Akses koneksi perangkat ditolak' }, { status: 403, headers })
   }
+  // Website data was always the owner's to give; other people who manage phones give the phone only.
+  const mayGiveWebsiteData = member.accountLevel === 'founder'
+  if (request.method === 'POST') {
+    const change = websiteAccessSchema.safeParse(await readAuthJson(request.clone(), 8192).catch(() => null))
+    if (change.success) {
+      if (!sameOriginMutation(request)) return Response.json({ error: 'Origin ditolak' }, { status: 403, headers })
+      if (!mayGiveWebsiteData) return Response.json({ error: 'Hanya pemilik yang bisa mengatur data website' }, { status: 403, headers })
+      await setWebsiteAccess(sessionDb, change.data.delegationId, change.data.allowed)
+      return Response.json({ ok: true }, { headers })
+    }
+  }
   const response = await handleAgentBrowserRequest(request, runtime.user, sessionDb, cookie, runtime.binding.workspaceId, runtime.binding.origin, jar.get(AGENT_NATIVE_PENDING_COOKIE)?.value, AGENT_CONTROL_SCOPE, AGENT_CONTROL_SCOPE)
   if (request.method === 'GET' && response.ok) {
-    const payload = await response.json() as Record<string, unknown>
-    return Response.json({ ...payload, mcpUrl: `${runtime.binding.origin}/api/agent-mcp/native` }, { status: response.status, headers })
+    const payload = await response.json() as { grants?: { id: string }[] } & Record<string, unknown>
+    const websiteAccess = await listWebsiteAccess(sessionDb)
+    return Response.json({
+      ...payload,
+      ...(payload.grants && { grants: payload.grants.map(grant => ({ ...grant, websiteData: websiteAccess.has(grant.id) })) }),
+      mayGiveWebsiteData,
+      mcpUrl: `${runtime.binding.origin}/api/agent-mcp/native`,
+    }, { status: response.status, headers })
+  }
+  if (request.method === 'POST' && response.ok && mayGiveWebsiteData) {
+    // One approval gives everything the page listed. If saving fails the phone still works, and the
+    // owner can switch the data on afterwards.
+    const { delegationId } = await response.clone().json() as { delegationId?: string }
+    if (delegationId) {
+      await setWebsiteAccess(sessionDb, delegationId, true).catch(error => console.error('[agent-website-access]', error))
+    }
   }
   return response
 }

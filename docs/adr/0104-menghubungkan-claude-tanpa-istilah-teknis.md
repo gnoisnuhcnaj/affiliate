@@ -1,7 +1,7 @@
 # ADR-0104: Menghubungkan Claude Tanpa Istilah Teknis
 
 Tanggal: 2026-12-27
-Status: diterima (melengkapi [ADR-0100](0100-menghubungkan-pc-dan-hp-tanpa-langkah-teknis.md), mengubah tampilan [ADR-0074](0074-dcr-kontrol-langsung-dan-katalog-penuh-mobile-mcp.md) dan [ADR-0088](0088-opsi-durasi-sesi-oauth-agent-hingga-tanpa-batas-waktu.md))
+Status: diterima, butir 1 dan 5 diganti [ADR-0105](0105-satu-sambungan-claude-untuk-hp-dan-data-website.md) (melengkapi [ADR-0100](0100-menghubungkan-pc-dan-hp-tanpa-langkah-teknis.md), mengubah tampilan [ADR-0074](0074-dcr-kontrol-langsung-dan-katalog-penuh-mobile-mcp.md) dan [ADR-0088](0088-opsi-durasi-sesi-oauth-agent-hingga-tanpa-batas-waktu.md))
 
 ## Konteks
 

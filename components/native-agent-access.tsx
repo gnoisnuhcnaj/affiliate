@@ -89,7 +89,7 @@ export function NativeAgentAccess({
       <Card className="min-w-0">
         <CardHeader>
           <CardTitle>Hubungkan Claude</CardTitle>
-          <CardDescription>Setelah terhubung, Claude bisa mempelajari cara posting di HP Anda.</CardDescription>
+          <CardDescription>Satu sambungan untuk HP dan data website Anda.</CardDescription>
         </CardHeader>
         <CardContent className="min-w-0">
           <ConnectClaudeGuide endpoint={endpoint} onFinish={() => router.push('/accounts?tab=devices')} />

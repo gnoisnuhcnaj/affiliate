@@ -24,6 +24,8 @@ export type AgentGrantRow = {
   deviceNames: string[]
   scope: 'devices:read' | 'devices:control'
   expiresAt: string
+  /** Also reads the website data; absent where that cannot be given. */
+  websiteData?: boolean
 }
 
 export function AgentGrantList({

@@ -1,15 +1,16 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { Check, Copy, ExternalLink, PartyPopper } from 'lucide-react'
+import { ChartNoAxesColumn, Check, Copy, ExternalLink, PartyPopper, Smartphone, WandSparkles } from 'lucide-react'
 import type { AgentGrantRow } from '@/components/agent-grant-list'
+import { AgentBrandTile } from '@/components/accounts-shared-ui'
 import { GuideSteps, Hint, Waiting } from '@/components/guide-steps'
-import { Tabs, TabsList, TabsTrigger } from '@/components/motion/tabs'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { FieldError } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 export const PHONE_AGENT_ENDPOINT = '/api/agent-mcp/native/auth/current'
 /** Where Claude lists its connectors; the "+ Add" button is on that page. */
@@ -34,7 +35,7 @@ export async function readPhoneAgentAccess(endpoint = PHONE_AGENT_ENDPOINT): Pro
   return { mcpUrl: data.mcpUrl, grants: (data.grants ?? []).filter((grant) => grant.scope === 'devices:control') }
 }
 
-type AppId = 'claude' | 'claude-code' | 'codex' | 'antigravity'
+type AppId = 'claude' | 'claude-code' | 'other'
 
 interface AgentApp {
   label: string
@@ -47,7 +48,7 @@ interface AgentApp {
 const APPS: Record<AppId, AgentApp> = {
   claude: {
     label: 'Claude',
-    copyTitle: 'Salin alamat HP Anda',
+    copyTitle: 'Salin alamat ini',
     copyText: (url) => url,
     addTitle: 'Tempel di Claude',
     addSteps: [
@@ -58,24 +59,17 @@ const APPS: Record<AppId, AgentApp> = {
   },
   'claude-code': {
     label: 'Claude Code',
-    copyTitle: 'Jalankan perintah ini di terminal',
+    copyTitle: 'Jalankan di terminal',
     copyText: (url) => `claude mcp add --transport http livou-mobile ${url}`,
     addTitle: 'Masuk dari Claude Code',
     addSteps: ['Buka Claude Code, lalu ketik /mcp.', 'Pilih livou-mobile, lalu ikuti login di browser.'],
   },
-  codex: {
-    label: 'Codex',
-    copyTitle: 'Jalankan perintah ini di terminal',
-    copyText: (url) => `codex mcp add livou-mobile --url ${url}`,
-    addTitle: 'Masuk dari Codex',
-    addSteps: ['Ikuti login yang diminta Codex di browser.'],
-  },
-  antigravity: {
-    label: 'Antigravity',
-    copyTitle: 'Tambahkan ke mcp_config.json',
-    copyText: (url) => JSON.stringify({ mcpServers: { 'livou-mobile': { serverUrl: url } } }),
-    addTitle: 'Masuk dari Antigravity',
-    addSteps: ['Muat ulang daftar MCP di Antigravity, lalu ikuti login di browser.'],
+  other: {
+    label: 'Lainnya',
+    copyTitle: 'Salin alamat ini',
+    copyText: (url) => url,
+    addTitle: 'Tempel di aplikasi Anda',
+    addSteps: ['Tambahkan sebagai server MCP baru, jenis HTTP.', 'Ikuti login yang terbuka di browser.'],
   },
 }
 const APP_IDS = Object.keys(APPS) as AppId[]
@@ -141,8 +135,9 @@ export function ConnectClaudeGuide({
         <div className="flex flex-col gap-1">
           <h3 className="text-lg font-semibold tracking-tight">{connected.clientName} terhubung</h3>
           <Hint>
-            Sekarang bisa melihat dan menggerakkan {connected.deviceNames.join(', ')}. Berikutnya, buka HP itu di
-            Devices, pilih aplikasinya, lalu tekan Kalibrasi dengan Claude.
+            Sekarang bisa menggerakkan {connected.deviceNames.join(', ')}
+            {connected.websiteData && ' dan membaca data website'}. Coba kabari di obrolan Claude: &ldquo;cek HP
+            saya&rdquo;.
           </Hint>
         </div>
         <Button size="lg" onClick={onFinish}>
@@ -167,16 +162,14 @@ export function ConnectClaudeGuide({
   return (
     <div className="flex min-w-0 flex-col gap-5">
       <Tabs
-        variant="pill"
         value={app}
         onValueChange={(next) => {
           setApp(next as AppId)
           setCopied(false)
           setCopyFailed(false)
         }}
-        className="min-w-0 overflow-x-auto"
       >
-        <TabsList aria-label="Aplikasi yang dipakai" className="border border-border bg-muted/50">
+        <TabsList aria-label="Aplikasi yang dipakai" className="w-full group-data-horizontal/tabs:h-10">
           {APP_IDS.map((id) => (
             <TabsTrigger key={id} value={id}>
               {APPS[id].label}
@@ -256,6 +249,53 @@ export function ConnectClaudeGuide({
   )
 }
 
+const FEATURES = [
+  {
+    icon: Smartphone,
+    title: 'Menggerakkan HP',
+    hint: 'Membuka aplikasi, mengunggah, dan mengecek layar HP Anda.',
+  },
+  {
+    icon: ChartNoAxesColumn,
+    title: 'Membaca data website',
+    hint: 'Konten, produk, akun, dan hasil unggahan.',
+  },
+  {
+    icon: WandSparkles,
+    title: 'Belajar cara posting',
+    hint: 'Mencari langkahnya sendiri, juga saat tampilan aplikasi berubah.',
+  },
+]
+
+/** First thing a new customer sees: what the connection is for, and one button. */
+export function ConnectClaudeIntro({ onConnect }: { onConnect: () => void }) {
+  return (
+    <section className="flex w-full max-w-xl flex-col items-start gap-10 py-4 sm:py-8">
+      <div className="flex flex-col items-start gap-6">
+        <AgentBrandTile clientKind="claude" className="size-10 [&_svg]:size-10" />
+        <div className="flex flex-col gap-2">
+          <h3 className="text-2xl leading-8 font-semibold tracking-tight">Hubungkan Claude</h3>
+          <p className="text-base leading-6 text-muted-foreground">Satu sambungan untuk HP dan data website Anda.</p>
+        </div>
+        <Button size="lg" className="h-12 rounded-full px-6 text-base" onClick={onConnect}>
+          Hubungkan
+        </Button>
+      </div>
+      <ul className="w-full divide-y rounded-2xl border bg-card">
+        {FEATURES.map(({ icon: Icon, title, hint }) => (
+          <li key={title} className="flex items-center gap-5 px-5 py-5 sm:px-7">
+            <Icon className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <div className="flex min-w-0 flex-col gap-1">
+              <span className="text-sm leading-5 font-medium">{title}</span>
+              <span className="text-sm leading-5 text-muted-foreground">{hint}</span>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 export function ConnectClaudeDialog({
   open,
   onOpenChange,
@@ -269,7 +309,7 @@ export function ConnectClaudeDialog({
         <DialogHeader>
           <DialogTitle>Hubungkan Claude</DialogTitle>
           <DialogDescription>
-            Setelah terhubung, Claude bisa mempelajari cara posting di HP Anda.
+            Satu sambungan untuk HP dan data website Anda.
           </DialogDescription>
         </DialogHeader>
         <ConnectClaudeGuide onFinish={() => onOpenChange(false)} />

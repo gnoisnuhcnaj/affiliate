@@ -28,6 +28,8 @@ export type AgentConsentView = {
   workspaceName: string
   scope: 'devices:read' | 'devices:control'
   devices: Array<{ id: string; name: string }>
+  /** Approving also opens the website data; only the owner can give that. */
+  websiteData?: boolean
   expiresAt: string
 }
 
@@ -35,9 +37,14 @@ export type AgentConsentDecision =
   | { decision: 'denied' }
   | { decision: 'approved'; deviceIds: string[]; expiresAt?: string }
 
+const WEBSITE_FACT = {
+  allowed: true,
+  text: 'Membaca konten, produk, akun, dan hasil unggahan di website, serta mencatat angka performanya',
+}
 const CONTROL_FACTS = [
   { allowed: true, text: 'Melihat layar HP yang Anda pilih' },
   { allowed: true, text: 'Membuka aplikasi, mengetik, dan menekan tombol apa pun, termasuk tombol posting' },
+  WEBSITE_FACT,
   { allowed: false, text: 'Memakai HP yang tidak Anda pilih' },
 ]
 const READ_FACTS = [
@@ -68,6 +75,9 @@ export function AgentConsentPanel({
   const [completed, setCompleted] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const control = view.scope === 'devices:control'
+  const facts = control
+    ? CONTROL_FACTS.filter((fact) => fact !== WEBSITE_FACT || view.websiteData)
+    : READ_FACTS
   const needsDevice = selectedDeviceIds.length === 0
   const allSelected = view.devices.length > 0 && selectedDeviceIds.length === view.devices.length
   const expiresAt = new Date(view.expiresAt)
@@ -131,7 +141,7 @@ export function AgentConsentPanel({
           <form onSubmit={approve} noValidate aria-busy={saving}>
             <FieldGroup className="gap-4">
               <ul className="flex flex-col gap-2 text-sm leading-5">
-                {(control ? CONTROL_FACTS : READ_FACTS).map((fact) => (
+                {facts.map((fact) => (
                   <li key={fact.text} className="flex items-start gap-2">
                     {fact.allowed ? (
                       <Check className="mt-0.5 size-4 shrink-0 text-success" aria-label="Bisa" />
