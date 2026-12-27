@@ -132,3 +132,6 @@ For `upload_post` (ADR-0098):
 - Practise with the caption and products of `sampleUpload`, but never write them into the steps. Only Shopee attaches products; mark those steps with `each: "product"`.
 - **Never press the publish button.** Describe it in the last step with `publish`. During calibration the server refuses such taps, and every tap costs one extra screen read.
 - Leave the app without saving a draft when you are done.
+- Pick the video by something a photo does not have, such as its duration label. The first tile of a mixed gallery can be a photo.
+- Reopen the app after stopping halfway and press create once more: Instagram then offers the unfinished draft, and scheduled uploads meet the same question.
+- Look for things the app adds by itself (TikTok lays a song over the video) and remove them in an optional step.
