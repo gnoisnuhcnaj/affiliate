@@ -52,17 +52,23 @@ it('persists encrypted native catalog, job and complete result across service in
   await expect(restarted.complete(scope, proof, { content: [] })).rejects.toThrow()
 })
 
-it('preserves uncertain dispatch across lease expiry and session rotation instead of admitting another action', async () => {
+it('keeps an uncertain dispatch on record and never repeats it, while the next command goes on after its lease', async () => {
   const f = await fixture()
   await f.ops.enqueue(f.session, 'one', command, { grantId: 'g' })
   const claim = (await f.ops.poll(scope, f.session))!
   await f.ops.checkpoint(scope, nativeClaimProof(claim))
-  f.advance(121_000)
-  expect(await f.ops.poll(scope, f.session)).toBeNull()
-  expect((await f.db.select().from(nativeMobileJobs))[0].status).toBe('unknown')
+  // It may still be running: nothing else is handed out, not even to a restarted connector.
+  f.advance(60_000)
+  const early = await f.ops.registerCatalog(scope, tools, nativeCatalogDigest(tools))
+  await f.ops.enqueue(early, 'early', command, { grantId: 'g' })
+  expect(await f.ops.poll(scope, early)).toBeNull()
+  f.advance(61_000)
   const rotated = await f.ops.registerCatalog(scope, tools, nativeCatalogDigest(tools))
-  await f.ops.enqueue(rotated, 'two', command, { grantId: 'g' })
+  const stored = await f.db.select().from(nativeMobileJobs).where(eq(nativeMobileJobs.operationId, 'one'))
+  expect(stored[0].status).toBe('unknown')
   expect(await f.ops.poll(scope, rotated)).toBeNull()
+  const two = await f.ops.enqueue(rotated, 'two', command, { grantId: 'g' })
+  expect((await f.ops.poll(scope, rotated))?.jobId).toBe(two.id)
   await expect(f.ops.complete(scope, nativeClaimProof(claim), { content: [] })).rejects.toThrow()
 })
 
@@ -100,6 +106,22 @@ it('rejects an invalid transaction scope before inserting a native catalog', asy
   const f = await fixture()
   const unsafe = createNativeDbOperations({ scope, transaction: run => run(f.db as DbConnection), authorize: async () => {} })
   await expect(unsafe.registerCatalog(scope, tools, nativeCatalogDigest(tools))).rejects.toThrow(/transaction scope/)
+})
+
+it('drops a command nobody waits for any more instead of tapping a later screen', async () => {
+  const f = await fixture()
+  const authority = { grantId: 'g' }
+  await f.ops.enqueue(f.session, 'lama', command, authority)
+  f.advance(101_000)
+  const fresh = await f.ops.enqueue(f.session, 'baru', command, authority)
+  expect((await f.ops.poll(scope, f.session))?.jobId).toBe(fresh.id)
+  expect(await f.ops.readResult(f.session, 'lama', authority)).toMatchObject({ status: 'cancelled' })
+  // Too late to take back: the connector already has it.
+  expect(await f.ops.withdraw(f.session, 'baru')).toBe(false)
+
+  await f.ops.enqueue(f.session, 'batal', command, authority)
+  expect(await f.ops.withdraw(f.session, 'batal')).toBe(true)
+  expect(await f.ops.readResult(f.session, 'batal', authority)).toMatchObject({ status: 'cancelled' })
 })
 
 it('tells a retried request from a new one that reuses its number', async () => {

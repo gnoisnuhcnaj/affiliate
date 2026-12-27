@@ -4,7 +4,7 @@ import path from 'node:path'
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js'
 import { afterEach, expect, it, vi } from 'vitest'
 import { nativeCatalogDigest, nativeValueDigest, type NativeMobileClaim, type NativeMobileSession } from '@/connector/protocol/native-mobile-session'
-import { createNativeControlAuthorizer, createNativeControlRunner, createNativeHostLock, filterAvailableDevicesResult } from '@/connector/core/native-control-host'
+import { createNativeControlAuthorizer, createNativeControlRunner, createNativeHostLock, filterAvailableDevicesResult, isNativeHostLocked } from '@/connector/core/native-control-host'
 import type { CommandReceipt } from '@/connector/core/command-store'
 
 const roots: string[] = []
@@ -158,15 +158,24 @@ it('authorizes any currently connected physical device via listOnlineDevices whi
   })
 })
 
-it('refuses a second host lock and never clears a stale lock, even after the owning process is gone', async () => {
+it('refuses a second host lock, and frees a leftover one only when its command must have ended', async () => {
   const root = await tempRoot()
   const lock = createNativeHostLock(root)
   const release = await lock()
   await expect(lock()).rejects.toThrow(/reconcile/)
   await expect(access(path.join(root, 'native-host.lock'))).resolves.toBeUndefined()
   await release()
+  expect(await isNativeHostLocked(root)).toBe(false)
+  // The process died in the middle of a command.
   await lock()
   await expect(lock()).rejects.toThrow(/reconcile/)
+  expect(await isNativeHostLocked(root, Date.now() + 120_000)).toBe(true)
+  await expect(lock()).rejects.toThrow(/reconcile/)
+  expect(await isNativeHostLocked(root, Date.now() + 160_000)).toBe(false)
+  await (await lock())()
+  // A clock that was set back must not hold it either.
+  await lock()
+  expect(await isNativeHostLocked(root, Date.now() - 60 * 60_000)).toBe(false)
 })
 
 it('releases the host lock only after a normally completed execution', async () => {

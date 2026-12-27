@@ -206,6 +206,7 @@ export async function createNativeUserOperations(input: {
     },
     async readDelegatedSerials() { return verifyAndReadDelegatedSerials() },
     async enqueue(operationId: string, command: unknown) { return operations.enqueue(session, operationId, command, authority) },
+    async withdraw(operationId: string) { return operations.withdraw(session, operationId) },
     async readResult(operationId: string) { return operations.readResult(session, operationId, authority) },
   }
 }

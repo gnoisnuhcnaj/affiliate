@@ -31,6 +31,7 @@ The Windows connector enforces a **single-device host lock** around the active p
 
 - Execute **strictly 1 `livou-mobile_livou-mobile` tool call per turn**, wait for its result, then decide the next step.
 - If a multi-step sequence is completely deterministic (for example, tap an input coordinate then type text, or swipe and wait), group it into a single `mobile_batch_commands` call instead of firing parallel calls.
+- An error that says the phone **did not carry out** the command means it is safe to send again. **Not confirmed** means it may have happened: take a screenshot first. The connector recovers by itself within about three minutes (ADR-0103).
 - Never blindly replay a timed-out or interrupted write/tap call; re-inspect state first with `mobile_get_foreground_app` or `mobile_list_elements_on_screen`.
 
 ---

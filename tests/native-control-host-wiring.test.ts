@@ -5,6 +5,7 @@ import { runInNewContext } from 'node:vm'
 import { afterEach, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { listOnlinePhysicalAdbSerials } from '@/connector/core/diagnostics'
+import { NativeLinkError } from '@/connector/core/native-connector-client'
 import { createInventoryCredentialStore } from '@/connector/core/inventory-credential-store'
 
 const roots: string[] = []
@@ -25,6 +26,8 @@ async function host(options: {
   fingerprint?: string
   firstHeartbeatFailure?: Error
   autoUploadFailure?: Error
+  tickFailure?: Error
+  uploadingSerials?: string[]
 } = {}) {
   const root = await mkdtemp(path.join(tmpdir(), 'native-control-host-'))
   roots.push(root)
@@ -60,7 +63,7 @@ async function host(options: {
   })
   const nativeRunner = {
     start: vi.fn(async () => { events.push('start'); if (options.startFailure) throw options.startFailure; return { workspaceId: 'workspace-a', bridgeId, generation: 1, sessionId: 'session-a', catalogDigest: 'a'.repeat(64), expiresAt: new Date(Date.now() + 24 * 60 * 60_000).toISOString() } }),
-    runOnce: vi.fn(async () => { events.push('native-tick'); return { status: 'idle' as const, delay: 1000 } }),
+    runOnce: vi.fn(async () => { events.push('native-tick'); if (options.tickFailure) throw options.tickFailure; return { status: 'idle' as const, delay: 1000 } }),
   }
   const createNativeControlRunner = vi.fn((_input: Record<string, unknown>) => nativeRunner)
   const createNativeControlAuthorizer = vi.fn((input: unknown) => { events.push('authorizer'); return input })
@@ -92,7 +95,9 @@ async function host(options: {
     createNativeControlClient, createNativeControlRunner, createNativeControlAuthorizer, createNativeHostLock,
     FileCommandStore, adbFingerprint,
     connectorDiagnostic: (error: Error) => ({ message: error.message, retryable: false }),
-    stop: vi.fn(async () => { events.push('stop') }),
+    stop: vi.fn(async (_waitForActive?: boolean) => { events.push('stop') }),
+    NativeLinkError, waitForPreviousCommand: vi.fn(async () => false),
+    autoUploadScheduler: { activeSerials: () => options.uploadingSerials ?? [] },
     updateTray: vi.fn(),
     statusOf: () => context.status,
     events,
@@ -100,7 +105,16 @@ async function host(options: {
   const verifyAdbSlice = source.slice(source.indexOf('async function verifySavedAdb('), source.indexOf('async function changeAutoResume('))
   const nativeSlice = source.slice(source.indexOf('async function nativeDeviceInventory('), source.indexOf('async function stopNativeControl('))
   const api = runInNewContext(`${verifyAdbSlice}\n${nativeSlice}\n({ startNativeControl })`, context) as { startNativeControl(): Promise<void> }
-  return { ...api, context, root, safeStorage, dialog, boundedFile, exec, native, sharedNativeWrapper, createSharedNativeMcp, attachAutoUploadToSharedMcp, nativeRunner, mobileMcpOptions, createWorkspaceInventoryReporter, createNativeControlRunner, createNativeControlClient, createNativeControlAuthorizer, createNativeHostLock, readback, reporter, setTimeout, adbFingerprint, events }
+  /** Runs the timer that asks the website for work again. */
+  const nextTick = async () => {
+    const before = events.length
+    const timer = setTimeout.mock.calls.filter(([, delay]) => delay === 5000).at(-1)
+    if (!timer) throw new Error('No retry scheduled')
+    ;(timer[0] as () => void)()
+    await vi.waitFor(() => expect(events.length).toBeGreaterThan(before))
+    await new Promise(resolve => setImmediate(resolve))
+  }
+  return { ...api, nextTick, context, root, safeStorage, dialog, boundedFile, exec, native, sharedNativeWrapper, createSharedNativeMcp, attachAutoUploadToSharedMcp, nativeRunner, mobileMcpOptions, createWorkspaceInventoryReporter, createNativeControlRunner, createNativeControlClient, createNativeControlAuthorizer, createNativeHostLock, readback, reporter, setTimeout, adbFingerprint, events }
 }
 
 it('reuses the saved status pairing, prepares agent-workspace, and starts native control + co-hosted auto upload with zero modal popups', async () => {
@@ -243,6 +257,35 @@ it('rolls back a start when the first status heartbeat fails and schedules no ti
   expect(h.events).toContain('status-close')
   expect(h.events).toContain('close')
   expect(h.context.nativeMcp).toBeUndefined()
+})
+
+it('keeps uploads alive while the website restarts and rebuilds the connection only when it stays away', async () => {
+  const f = await host({ tickFailure: new NativeLinkError('HTTP 503') })
+  await f.startNativeControl()
+  await vi.waitFor(() => expect(f.context.statusOf()).toContain('Menunggu website'))
+  for (let miss = 2; miss <= 6; miss++) await f.nextTick()
+  expect(f.context.stop).not.toHaveBeenCalled()
+  await f.nextTick()
+  expect(f.context.stop).toHaveBeenCalledExactlyOnceWith(false)
+
+  const busy = await host({ tickFailure: new NativeLinkError('HTTP 503'), uploadingSerials: [selectedSerial] })
+  await busy.startNativeControl()
+  await vi.waitFor(() => expect(busy.context.statusOf()).toContain('Menunggu website'))
+  for (let miss = 2; miss <= 9; miss++) await busy.nextTick()
+  expect(busy.context.stop).not.toHaveBeenCalled()
+})
+
+it('lets a running upload finish when an unconfirmed command forces a new connection', async () => {
+  const f = await host({ tickFailure: new Error('outcome unknown'), uploadingSerials: [selectedSerial] })
+  await f.startNativeControl()
+  await vi.waitFor(() => expect(f.context.stop).toHaveBeenCalledExactlyOnceWith(true))
+})
+
+it('does not start while the command from before a crash may still run', async () => {
+  const f = await host()
+  f.context.waitForPreviousCommand.mockResolvedValueOnce(true)
+  await f.startNativeControl()
+  expect(f.native.connect).not.toHaveBeenCalled()
 })
 
 it('ships the same complete app to customers and to the office', async () => {

@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { createNativeQueuedTransport } from '@/lib/agent-mcp/native-queued-transport'
+import { NativeOutcomeError, createNativeQueuedTransport } from '@/lib/agent-mcp/native-queued-transport'
 
 const tool = { name: 'mobile_native_tool', inputSchema: { type: 'object' as const, properties: { device: { type: 'string' } } } }
 const result = { content: [{ type: 'text' as const, text: 'native result' }], structuredContent: { intact: true } }
@@ -63,8 +63,23 @@ it('cancellation after enqueue does not replay or pretend an action was cancelle
     stop.abort()
     return { id: 'job-a', status: 'claimed', result: undefined as unknown as typeof result }
   })
-  await expect(f.transport.callTool(tool.name, {}, async () => {}, stop.signal)).rejects.toThrow()
+  await expect(f.transport.callTool(tool.name, {}, async () => {}, stop.signal)).rejects.toThrow(/may or may not/)
   expect(f.operations.enqueue).toHaveBeenCalledOnce()
+})
+it('says whether the phone may have acted when the office PC does not answer', async () => {
+  for (const [withdrawn, message] of [[true, /did not carry out/], [false, /may or may not/]] as const) {
+    const f = fixture()
+    const waiting = { id: 'job-a', status: 'queued', result: undefined as unknown as typeof result }
+    const operations = { ...f.operations, readResult: vi.fn(async () => waiting), withdraw: vi.fn(async () => withdrawn) }
+    const transport = createNativeQueuedTransport({ operations, operationId: f.operationId, signal: new AbortController().signal, pollMs: 1, timeoutMs: 20 })
+    const failure = transport.callTool(tool.name, {}, async () => {})
+    await expect(failure).rejects.toThrow(message)
+    await expect(failure).rejects.toBeInstanceOf(NativeOutcomeError)
+    expect(operations.withdraw).toHaveBeenCalledExactlyOnceWith('stored-operation')
+  }
+  const f = fixture()
+  f.operations.readResult.mockResolvedValueOnce({ id: 'job-a', status: 'cancelled', result: undefined as unknown as typeof result })
+  await expect(f.transport.callTool(tool.name, {}, async () => {})).rejects.toThrow(/did not carry out/)
 })
 it('filters mobile_list_available_devices results on the server strictly to OAuth-delegated serials', async () => {
   const listTool = { name: 'mobile_list_available_devices', inputSchema: { type: 'object' as const, properties: {} } }
