@@ -1269,10 +1269,12 @@ function MobilePhoneCard({
                     stagger={idx}
                     className="ml-auto"
                   />
-                ) : (
+                ) : combo1.handle ? (
                   <span className="ml-auto shrink-0 text-xs leading-4 font-medium text-destructive">
                     Not connected
                   </span>
+                ) : (
+                  <span className="ml-auto shrink-0 text-xs leading-4 text-muted-foreground">Kosong</span>
                 )}
               </div>
 
@@ -1297,10 +1299,12 @@ function MobilePhoneCard({
                     stagger={idx + 1}
                     className="ml-auto"
                   />
-                ) : (
+                ) : combo2.handle ? (
                   <span className="ml-auto shrink-0 text-xs leading-4 font-medium text-destructive">
                     Not connected
                   </span>
+                ) : (
+                  <span className="ml-auto shrink-0 text-xs leading-4 text-muted-foreground">Kosong</span>
                 )}
               </div>
             </div>

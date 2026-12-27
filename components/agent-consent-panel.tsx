@@ -1,8 +1,7 @@
 'use client'
 
 import { useId, useState, type FormEvent } from 'react'
-import { Smartphone } from 'lucide-react'
-import { Badge } from '@/components/reui/badge'
+import { Check, Smartphone, X } from 'lucide-react'
 import { IconTile } from '@/components/reui/icon-tile'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -29,12 +28,29 @@ export type AgentConsentView = {
   workspaceName: string
   scope: 'devices:read' | 'devices:control'
   devices: Array<{ id: string; name: string }>
+  /** Approving also opens the website data; only the owner can give that. */
+  websiteData?: boolean
   expiresAt: string
 }
 
 export type AgentConsentDecision =
   | { decision: 'denied' }
   | { decision: 'approved'; deviceIds: string[]; expiresAt?: string }
+
+const WEBSITE_FACT = {
+  allowed: true,
+  text: 'Membaca konten, produk, akun, dan hasil unggahan di website, serta mencatat angka performanya',
+}
+const CONTROL_FACTS = [
+  { allowed: true, text: 'Melihat layar HP yang Anda pilih' },
+  { allowed: true, text: 'Membuka aplikasi, mengetik, dan menekan tombol apa pun, termasuk tombol posting' },
+  WEBSITE_FACT,
+  { allowed: false, text: 'Memakai HP yang tidak Anda pilih' },
+]
+const READ_FACTS = [
+  { allowed: true, text: 'Melihat apakah HP tersambung' },
+  { allowed: false, text: 'Melihat layar atau menggerakkan HP' },
+]
 
 export function AgentConsentPanel({
   view,
@@ -49,13 +65,19 @@ export function AgentConsentPanel({
   void controlKind
 
   const id = useId()
-  const [selectedDeviceIds, setSelectedDeviceIds] = useState<string[]>([])
+  // With one phone there is nothing to choose; access still starts only at "Izinkan".
+  const [selectedDeviceIds, setSelectedDeviceIds] = useState<string[]>(() =>
+    view.devices.length === 1 ? [view.devices[0].id] : [],
+  )
   const [duration, setDuration] = useState<AgentSessionDurationValue>(DEFAULT_AGENT_SESSION_DURATION)
   const [attempted, setAttempted] = useState(false)
   const [saving, setSaving] = useState(false)
   const [completed, setCompleted] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const control = view.scope === 'devices:control'
+  const facts = control
+    ? CONTROL_FACTS.filter((fact) => fact !== WEBSITE_FACT || view.websiteData)
+    : READ_FACTS
   const needsDevice = selectedDeviceIds.length === 0
   const allSelected = view.devices.length > 0 && selectedDeviceIds.length === view.devices.length
   const expiresAt = new Date(view.expiresAt)
@@ -105,31 +127,36 @@ export function AgentConsentPanel({
   return (
     <Card className="mx-auto w-full min-w-0 max-w-md">
       <CardHeader className="gap-2">
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-          <CardTitle className="min-w-0">Persetujuan akses perangkat</CardTitle>
-          <Badge variant={control ? 'primary-light' : 'info-light'}>{view.scope}</Badge>
-        </div>
+        <CardTitle className="min-w-0 break-words">
+          {control ? `Izinkan ${view.clientName} memakai HP Anda?` : `Izinkan ${view.clientName} melihat status HP Anda?`}
+        </CardTitle>
         <CardDescription className="min-w-0 break-words">
-          <span className="font-medium text-foreground">{view.clientName}</span> meminta akses di workspace{' '}
-          <span className="font-medium text-foreground">{view.workspaceName}</span>.
+          Izinkan hanya kalau Anda sendiri yang baru saja menghubungkannya. Workspace: {view.workspaceName}.
         </CardDescription>
       </CardHeader>
       <CardContent className="min-w-0">
         {completed ? (
-          <p role="status" className="text-sm text-muted-foreground">Keputusan berhasil dikirim.</p>
+          <p role="status" className="text-sm text-muted-foreground">Tersimpan. Kembali ke {view.clientName}…</p>
         ) : (
           <form onSubmit={approve} noValidate aria-busy={saving}>
             <FieldGroup className="gap-4">
-              <FieldDescription>
-                {control
-                  ? 'Izinkan agent mengontrol HP pilihan (bisa pilih satu atau beberapa HP). Akses dapat dicabut kapan saja.'
-                  : 'Hanya membaca status perangkat. Tidak dapat mengontrol HP.'}
-              </FieldDescription>
+              <ul className="flex flex-col gap-2 text-sm leading-5">
+                {facts.map((fact) => (
+                  <li key={fact.text} className="flex items-start gap-2">
+                    {fact.allowed ? (
+                      <Check className="mt-0.5 size-4 shrink-0 text-success" aria-label="Bisa" />
+                    ) : (
+                      <X className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-label="Tidak bisa" />
+                    )}
+                    {fact.text}
+                  </li>
+                ))}
+              </ul>
 
               <FieldSet data-invalid={(attempted && needsDevice) || undefined} className="gap-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <FieldLegend variant="label" className="mb-0">
-                    {control ? 'Pilih HP yang diizinkan' : 'Perangkat yang boleh dibaca'}
+                    {control ? 'HP yang boleh dipakai' : 'HP yang boleh dilihat'}
                   </FieldLegend>
                   {view.devices.length > 1 && (
                     <button
@@ -184,19 +211,17 @@ export function AgentConsentPanel({
                   })}
                 </div>
                 {view.devices.length === 0 && (
-                  <FieldDescription>Belum ada perangkat terdaftar di workspace ini.</FieldDescription>
+                  <FieldDescription>Belum ada HP yang tersambung. Siapkan HP dulu di Account → Devices, lalu ulangi.</FieldDescription>
                 )}
                 {attempted && needsDevice && (
                   <FieldError id={`${id}-devices-error`}>
-                    {control
-                      ? 'Pilih minimal satu perangkat untuk memberikan akses kontrol.'
-                      : 'Pilih minimal satu perangkat untuk memberikan akses.'}
+                    Pilih minimal satu HP.
                   </FieldError>
                 )}
               </FieldSet>
 
               <Field>
-                <FieldLabel htmlFor={`${id}-duration`}>Durasi sesi</FieldLabel>
+                <FieldLabel htmlFor={`${id}-duration`}>Berlaku selama</FieldLabel>
                 <Select
                   value={duration}
                   onValueChange={next => {
@@ -206,8 +231,8 @@ export function AgentConsentPanel({
                   }}
                   disabled={saving}
                 >
-                  <SelectTrigger id={`${id}-duration`} aria-label="Durasi sesi" className="w-full">
-                    <SelectValue placeholder="Pilih durasi sesi" />
+                  <SelectTrigger id={`${id}-duration`} aria-label="Berlaku selama" className="w-full">
+                    <SelectValue placeholder="Pilih lama izin" />
                   </SelectTrigger>
                   <SelectContent>
                     {AGENT_SESSION_DURATIONS.map(option => (
@@ -218,13 +243,11 @@ export function AgentConsentPanel({
                   </SelectContent>
                 </Select>
                 <FieldDescription>
-                  {duration === 'never'
-                    ? 'Sesi tetap aktif tanpa batas waktu sampai Anda mencabutnya di menu Akses Agent.'
-                    : 'Token akses berputar otomatis tiap 15 menit; izin tetap dapat dicabut kapan saja.'}
+                  Bisa dicabut kapan saja oleh pemilik website di Account → Agent AI.
                 </FieldDescription>
               </Field>
 
-              <p className="text-xs text-muted-foreground">Permintaan berlaku sampai {expiryLabel}</p>
+              <p className="text-xs text-muted-foreground">Halaman ini berlaku sampai {expiryLabel}</p>
 
               {error && <FieldError>{error}</FieldError>}
 
@@ -238,7 +261,7 @@ export function AgentConsentPanel({
                   Tolak
                 </Button>
                 <Button type="submit" disabled={saving}>
-                  {saving ? 'Menyimpan…' : 'Izinkan perangkat terpilih'}
+                  {saving ? 'Menyimpan…' : 'Izinkan'}
                 </Button>
               </div>
             </FieldGroup>

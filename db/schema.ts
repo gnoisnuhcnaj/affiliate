@@ -1825,6 +1825,8 @@ export const mobileFlowRuns = pgTable(
     metrics: jsonb('metrics').$type<import('@/connector/protocol/mobile-flow').FlowMetrics>(),
     message: text('message'),
     screenshotKey: text('screenshot_key'),
+    /** What was on the phone when a step no longer matched, for whoever repairs that step. */
+    failureScreen: text('failure_screen'),
     claimTokenHash: text('claim_token_hash'),
     actor: text('actor').notNull(),
     createdAt: text('created_at').notNull().$defaultFn(nowIso),

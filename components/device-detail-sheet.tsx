@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   ChevronDown,
   Pencil,
+  PlayIcon,
   RefreshCw,
   Sparkles,
   X,
@@ -70,7 +71,7 @@ import {
   formatRelativeSyncedLabel,
   getPhoneBrand,
 } from './accounts-shared-ui'
-import { DeviceFlowPanel } from './device-flow-panel'
+import { DEVICE_FLOWS_ENDPOINT, DeviceFlowPanel } from './device-flow-panel'
 
 const SLOTS_ENDPOINT = '/api/internal-inventory/device-slots'
 
@@ -635,6 +636,7 @@ export function DeviceDetailSheet({
   const [editingName, setEditingName] = useState(false)
   const [draftName, setDraftName] = useState('')
   const [mutatingKey, setMutatingKey] = useState<string | null>(null)
+  const [tryingAll, setTryingAll] = useState(false)
   const [unassignTarget, setUnassignTarget] = useState<DevicePlatformAccountSlotView | null>(null)
   const [unassignError, setUnassignError] = useState('')
   const [disconnectOpen, setDisconnectOpen] = useState(false)
@@ -800,6 +802,34 @@ export function DeviceDetailSheet({
       setUnassignError('Gagal melepas akun dari Mobile Phone. Coba lagi.')
     } finally {
       setMutatingKey(null)
+    }
+  }
+
+  const tryAllApps = async () => {
+    setTryingAll(true)
+    try {
+      const response = await fetch(DEVICE_FLOWS_ENDPOINT, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'try_all', deviceId: device.id }),
+      })
+      const result = (await response.json().catch(() => null)) as {
+        started?: MobileMcpPlatform[]
+        skipped?: MobileMcpPlatform[]
+      } | null
+      if (!response.ok || !result?.started || !result.skipped) throw new Error()
+      const names = (platforms: MobileMcpPlatform[]) => platforms.map((item) => DEVICE_PLATFORM_LABELS[item]).join(', ')
+      const skipped = result.skipped.length > 0 ? ` ${names(result.skipped)} dilewati: tautkan akunnya dan siapkan satu video dulu.` : ''
+      if (result.started.length > 0) {
+        toast.success(`${names(result.started)} dicoba bergantian, sekitar 2 menit per aplikasi. Jangan sentuh HP dulu.${skipped}`)
+      } else {
+        toast.info(skipped ? skipped.trim() : 'Semua aplikasi sudah lolos uji atau sedang dicoba.')
+      }
+      await onRefresh()
+    } catch {
+      toast.error('Belum bisa dimulai. Coba lagi.')
+    } finally {
+      setTryingAll(false)
     }
   }
 
@@ -1048,10 +1078,12 @@ export function DeviceDetailSheet({
                                   isSyncing={checking || isCheckQueued}
                                   stagger={idx + (comboNum - 1)}
                                 />
-                              ) : (
+                              ) : occupant ? (
                                 <span className="shrink-0 text-xs leading-4 font-medium text-destructive">
                                   Not connected
                                 </span>
+                              ) : (
+                                <span className="shrink-0 text-xs leading-4 text-muted-foreground">Pilih akun</span>
                               )}
                               <ChevronDown
                                 aria-hidden="true"
@@ -1132,9 +1164,16 @@ export function DeviceDetailSheet({
             <section className="flex flex-col gap-3">
               <div className="flex items-center justify-between gap-2 pr-4">
                 <h4 className="px-4 text-sm leading-5 font-medium text-muted-foreground">Kalibrasi</h4>
-                <span className="text-xs leading-4 text-muted-foreground">
-                  Khusus perangkat ini
-                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={!isLive || tryingAll}
+                  onClick={() => void tryAllApps()}
+                >
+                  <PlayIcon data-icon="inline-start" aria-hidden="true" />
+                  Coba semua aplikasi
+                </Button>
               </div>
 
               <SmoothAccordion

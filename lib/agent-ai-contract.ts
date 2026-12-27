@@ -209,20 +209,6 @@ export function summarizeDevicePermissions(
   }
 }
 
-export function formatAgentConnectionSnippet(
-  clientKind: AgentClientKind,
-  connectionUrl: string,
-): string {
-  switch (clientKind) {
-    case 'antigravity':
-      return connectionUrl
-    case 'claude':
-      return `claude mcp add --transport http affiliate ${connectionUrl}`
-    case 'codex':
-      return `codex mcp add affiliate --url ${connectionUrl}`
-  }
-}
-
 export interface AgentAiProfileView {
   id: string
   clientKind: AgentClientKind

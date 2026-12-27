@@ -375,6 +375,8 @@ export const reportFlowStepRequestSchema = z.strictObject({
   message: z.string().max(300).optional(),
 })
 
+export const MAX_FAILURE_SCREEN = 12_000
+
 export const completeFlowRunRequestSchema = z.strictObject({
   action: z.literal('complete_flow_run'),
   runId: runIdSchema,
@@ -387,6 +389,8 @@ export const completeFlowRunRequestSchema = z.strictObject({
   /** True when the screen no longer matches the step; false for phone, login or network trouble. */
   stepFault: z.boolean(),
   message: z.string().max(300).optional(),
+  /** Readable list of what was on the screen when a step no longer matched. */
+  failureScreen: z.string().max(MAX_FAILURE_SCREEN).optional(),
   failureScreenshotBase64: z.string().min(16).max(7_000_000).optional(),
   failureScreenshotMimeType: z.enum(['image/png', 'image/jpeg', 'image/webp']).optional(),
 })

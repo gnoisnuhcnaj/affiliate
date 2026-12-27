@@ -295,6 +295,50 @@ it('resolves workspaceId === "current" alias on native browser endpoint and incl
   expect(ungrantedBrowser.status).toBe(403)
 })
 
+it('gives website data with the owner approval, and lets only the owner change it', async () => {
+  const f = await fixture()
+  const sessionCookie = `sb1_${'s'.repeat(43)}`
+  mocked.cookies.mockResolvedValue({ get: (name: string) => name === 'dash_session' ? { value: sessionCookie } : undefined })
+  mocked.resolveProviderSession.mockResolvedValue({
+    identityId: f.principal.identityId,
+    subject: f.principal.subject,
+    envelope: { issuer: f.principal.issuer, organizationId: 'native-org', applicationId: 'native-app' },
+    mapping: { id: 'native-mapping', organizationId: 'native-org', applicationId: 'native-app', realm: 'staff', staffId: f.principal.staffId },
+  })
+  const runtime = { binding, user: f.db, machine: f.db, authority: f.db }
+  const url = `${origin}/api/agent-mcp/native/auth/current`
+  const send = async (body?: unknown, from = origin) => {
+    const request = body === undefined ? new Request(url) : new Request(url, { method: 'POST', headers: { 'content-type': 'application/json', origin: from, host: 'example.test' }, body: JSON.stringify(body) })
+    const response = await handleNativeControlBrowserRequest(request, runtime, f.db, 'current')
+    return { status: response.status, json: await response.json() as Record<string, unknown> }
+  }
+  const approve = async () => {
+    const { json: consent } = await send({ action: 'begin', authorization: f.authorization })
+    const { status, json } = await send({ action: 'decide', consentId: consent.id, confirmation: consent.confirmation, decision: 'approved', deviceIds: ['native-device'] })
+    expect(status).toBe(200)
+    return json.delegationId as string
+  }
+  const access = async () => {
+    const { json } = await send()
+    return { may: json.mayGiveWebsiteData, ids: (json.grants as { id: string; websiteData: boolean }[]).filter(grant => grant.websiteData).map(grant => grant.id) }
+  }
+
+  // Someone who only manages the phones gives the phone, nothing more.
+  const byStaff = await approve()
+  expect(await access()).toEqual({ may: false, ids: [] })
+  expect((await send({ action: 'website_access', delegationId: byStaff, allowed: true })).status).toBe(403)
+
+  await f.db.update(teamMembers).set({ role: 'admin' }).where(eq(teamMembers.id, f.principal.staffId))
+  await f.db.update(iamMemberships).set({ role: 'owner' }).where(eq(iamMemberships.identityId, f.principal.identityId))
+  const byOwner = await approve()
+  expect(await access()).toEqual({ may: true, ids: [byOwner] })
+
+  expect((await send({ action: 'website_access', delegationId: byStaff, allowed: true })).status).toBe(200)
+  expect((await send({ action: 'website_access', delegationId: byOwner, allowed: false }, 'https://evil.test')).status).toBe(403)
+  expect((await send({ action: 'website_access', delegationId: byOwner, allowed: false })).status).toBe(200)
+  expect((await access()).ids).toEqual([byStaff])
+})
+
 it('runs the real gateway composition directly without per-tap approval, returns 405 for GET, 503 when offline, and includes scope in WWW-Authenticate', async () => {
   vi.stubEnv('CREDENTIALS_SECRET', 'disposable-native-control-consent')
   const f = await fixture()

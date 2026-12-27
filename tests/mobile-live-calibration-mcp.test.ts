@@ -29,8 +29,11 @@ vi.mock('@/lib/workspaces/transaction', async importOriginal => {
 })
 
 import {
+  accounts,
   agentClients,
   agentDelegations,
+  contentProducts,
+  contents,
   iamApplications,
   iamGrants,
   iamIdentities,
@@ -40,12 +43,16 @@ import {
   mobileDeviceExecutionLogs,
   mobileFlowRuns,
   nativeMobileSessions,
+  products,
   teamMembers,
+  unggahans,
   workspaceBridges,
   workspaceDevices,
   workspaceMembers,
   workspaces,
 } from '@/db/schema'
+import { setWebsiteAccess } from '@/lib/agent-website-access'
+import { assignAccountIdentityToDevice } from '@/lib/workspaces/device-account-slots'
 import type { DbConnection } from '@/db'
 import {
   validateCalibrationPattern,
@@ -505,11 +512,45 @@ describe('end-to-end live calibration via /api/agent-mcp/native & connector poll
         'livou_diagnose_mobile_screen',
         'livou_update_mobile_calibration',
         'livou_reset_mobile_calibration',
+        'livou_try_phone_flow',
+        'livou_get_phone_try',
         'livou_get_phone_flows',
         'livou_start_phone_flow',
         'livou_report_phone_flow_step',
         'livou_save_phone_flow',
+        'livou_list_content',
+        'livou_list_products',
+        'livou_list_accounts',
+        'livou_list_uploads',
+        'listUnggahanMetricsQueue',
+        'reportUnggahanMetrics',
       ])
+
+      // Website data on the same connection: closed for a phone-only approval, open once given.
+      const readText = async (name: string, args = {}) =>
+        ((await client.callTool({ name, arguments: args })) as { content: { text: string }[] }).content[0].text
+      expect(await readText('livou_list_products')).toContain('switched off')
+      expect(await readText('reportUnggahanMetrics', { id: 'x', metrics: { views: 1 } })).toContain('switched off')
+      await setWebsiteAccess(db, grant.id, true)
+      await db.insert(products).values([
+        { id: 'p1', brand: 'Livou', name: 'Odette Shirt', photoFilename: 'a.jpg', shopeeLink: 'https://s.shopee.co.id/a', picName: 'Rina' },
+        { id: 'p2', brand: 'Livou', name: '100% Linen', photoFilename: 'b.jpg', shopeeLink: 'https://s.shopee.co.id/b', picName: 'Rina' },
+      ])
+      await db.insert(contents).values({ id: 'c1', filename: '', jenis: 'reel', contentCode: '001-R', accountUsername: 'sliceoflivou' })
+      await db.insert(contentProducts).values({ id: 'cp1', contentId: 'c1', productId: 'p1', productName: 'Odette Shirt', brand: 'Livou', shopeeLink: 'https://s.shopee.co.id/a', affiliateLink: 'https://s.shopee.co.id/a', position: 1 })
+      await db.insert(accounts).values({ id: 'a1', platform: 'tiktok', username: 'sliceoflivou', email: 'rahasia@example.test', passwordEncrypted: 'v1:secret' })
+      await db.insert(unggahans).values({ id: 'u1', contentId: 'c1', platform: 'tiktok', socialAccountId: 'a1', linkUpload: 'https://www.tiktok.com/@sliceoflivou/video/1', uploadedAt: '2026-12-16' })
+      expect(JSON.parse(await readText('livou_list_products', { search: '100%' }))).toMatchObject([{ name: '100% Linen' }])
+      expect(JSON.parse(await readText('livou_list_content'))).toMatchObject([
+        { contentCode: '001-R', type: 'reel', account: 'sliceoflivou', products: [{ name: 'Odette Shirt', brand: 'Livou' }] },
+      ])
+      const listedAccounts = await readText('livou_list_accounts')
+      expect(JSON.parse(listedAccounts)).toContainEqual(expect.objectContaining({ platform: 'tiktok', username: 'sliceoflivou' }))
+      expect(listedAccounts).not.toMatch(/rahasia|secret|password/i)
+      expect(JSON.parse(await readText('livou_list_uploads', { search: '001-R' }))).toMatchObject([
+        { contentCode: '001-R', link: 'https://www.tiktok.com/@sliceoflivou/video/1' },
+      ])
+      expect(await readText('livou_list_products', { limit: 1000 })).toContain('limit')
 
       // 2. Agent reads current calibration & sees the recent Shopee failure log.
       const overviewRes = await client.callTool({ name: 'livou_get_mobile_calibration', arguments: {} })
@@ -618,6 +659,40 @@ describe('end-to-end live calibration via /api/agent-mcp/native & connector poll
       expect(foreign.isError).toBe(true)
       const [untouched] = await db.select().from(mobileFlowRuns)
       expect(untouched.status).toBe('running')
+      expect((await client.callTool({ name: 'livou_get_phone_try', arguments: { runId: 'run-private' } })).isError).toBe(true)
+
+      // The short way: let the phone try, then repair the one step it names from its screen.
+      const call = async (name: string, args: Record<string, unknown>) =>
+        (await client.callTool({ name, arguments: args })).structuredContent as Record<string, unknown>
+      const target = { device: 'RRCT602T43R', platform: 'tiktok', kind: 'upload_post' }
+      expect(await call('livou_try_phone_flow', target)).toMatchObject({ ok: false, error: expect.stringContaining('Tautkan dulu akun') })
+      await assignAccountIdentityToDevice(db, workspaceId, { deviceId: 'cal-s22', identityUsername: 'sliceoflivou', slotNumber: 1 })
+      await db.update(contents).set({ videoFilename: 'contents/001-R/001-R_01_a.mp4' }).where(eq(contents.id, 'c1'))
+      const first = await call('livou_try_phone_flow', target)
+      expect(first).toMatchObject({ ok: true, version: 1, basedOn: 'suggestion' })
+
+      const runId = first.runId as string
+      const [queued] = await db.select().from(mobileFlowRuns).where(eq(mobileFlowRuns.id, runId))
+      await db.update(mobileFlowRuns).set({
+        status: 'failed',
+        message: 'Tidak menemukan tombol',
+        failureScreen: 'Button text="Lanjut ya" id=com.ss.android.ugc.trill:id/zz9',
+        steps: queued.steps.map((step) => (step.id === 'lanjut-galeri' ? { ...step, status: 'failed' as const, message: 'Tidak menemukan tombol' } : step)),
+      }).where(eq(mobileFlowRuns.id, runId))
+      const stopped = await call('livou_get_phone_try', { runId })
+      expect(stopped).toMatchObject({
+        status: 'failed',
+        failedStep: { step: { id: 'lanjut-galeri' } },
+        screen: expect.stringContaining('Lanjut ya'),
+        next: expect.stringContaining('Repair only failedStep'),
+      })
+
+      const fixed = { id: 'lanjut-galeri', title: 'Lanjut dari galeri', action: { do: 'tap', target: ['com.ss.android.ugc.trill:id/zz9', 'exact:Lanjut ya'] } }
+      expect(await call('livou_try_phone_flow', { ...target, fix: [fixed] })).toMatchObject({ ok: true, version: 2, basedOn: 'this_phone' })
+      expect(await call('livou_try_phone_flow', { ...target, fix: [{ ...fixed, action: { do: 'tap', target: ['exact:Post'] } }] })).toMatchObject({
+        ok: false,
+        error: expect.stringContaining('tidak boleh menekan tombol'),
+      })
     } finally {
       await client.close()
     }

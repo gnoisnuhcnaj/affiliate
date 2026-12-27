@@ -53,7 +53,7 @@ export function AgentGrantFlow({ endpoint }: { endpoint: string }) {
     return (
       <div className="flex items-center gap-2 text-sm text-muted-foreground">
         <Spinner className="size-3.5" aria-hidden="true" />
-        <span>Memuat sesi agent…</span>
+        <span>Memuat agent yang terhubung…</span>
       </div>
     )
   }

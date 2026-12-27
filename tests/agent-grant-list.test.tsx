@@ -16,7 +16,7 @@ describe('AgentGrantList', () => {
   it('renders scoped grant rows and an empty state', () => {
     const onRevoke = vi.fn().mockResolvedValue(undefined)
     const { rerender } = render(<AgentGrantList grants={grants} onRevoke={onRevoke} />)
-    expect(screen.getByText('Sesi agent aktif')).toBeTruthy()
+    expect(screen.getByText('Agent yang terhubung')).toBeTruthy()
     expect(screen.getByText('Workspace Reader')).toBeTruthy()
     expect(screen.getByText(/Android Kantor, Android Uji/)).toBeTruthy()
     expect(screen.getByText('Baca status')).toBeTruthy()
@@ -25,7 +25,7 @@ describe('AgentGrantList', () => {
     expect(screen.getByText('S22 milik Abang · Tanpa batas waktu (sampai dicabut)')).toBeTruthy()
     expect(screen.queryByText(/9999/)).toBeNull()
     rerender(<AgentGrantList grants={[]} onRevoke={onRevoke} />)
-    expect(screen.getByText('Belum ada sesi agent aktif.')).toBeTruthy()
+    expect(screen.getByText('Belum ada agent yang terhubung.')).toBeTruthy()
   })
 
   it('requires AlertDialog confirmation before calling revoke for the selected grant', async () => {

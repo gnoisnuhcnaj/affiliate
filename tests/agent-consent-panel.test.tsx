@@ -37,14 +37,22 @@ describe('AgentConsentPanel', () => {
     const onDecision = vi.fn().mockResolvedValue(undefined)
     render(<AgentConsentPanel view={view} onDecision={onDecision} />)
 
-    expect(screen.getByText('Persetujuan akses perangkat')).toBeTruthy()
-    const approve = screen.getByRole('button', { name: 'Izinkan perangkat terpilih' }) as HTMLButtonElement
+    expect(screen.getByText('Izinkan Workspace Reader melihat status HP Anda?')).toBeTruthy()
+    const approve = screen.getByRole('button', { name: 'Izinkan' }) as HTMLButtonElement
     expect(approve.disabled).toBe(false)
     fireEvent.click(approve)
 
-    expect(screen.getByRole('alert').textContent).toBe('Pilih minimal satu perangkat untuk memberikan akses.')
+    expect(screen.getByRole('alert').textContent).toBe('Pilih minimal satu HP.')
     expect(approve.disabled).toBe(false)
     expect(onDecision).not.toHaveBeenCalled()
+  })
+
+  it('has the only phone ready, but gives access only after Izinkan', async () => {
+    const onDecision = vi.fn().mockResolvedValue(undefined)
+    render(<AgentConsentPanel view={{ ...view, scope: 'devices:control', devices: [view.devices[0]] }} onDecision={onDecision} />)
+    expect(onDecision).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Izinkan' }))
+    await waitFor(() => expect(onDecision).toHaveBeenCalledWith(expect.objectContaining({ decision: 'approved', deviceIds: ['device-a'] })))
   })
 
   it('approves only selected workspace device IDs with read-only scope and default 30 hari duration', async () => {
@@ -52,11 +60,10 @@ describe('AgentConsentPanel', () => {
     const now = Date.now()
     render(<AgentConsentPanel view={view} onDecision={onDecision} />)
 
-    expect(screen.getByText('devices:read')).toBeTruthy()
-    expect(screen.getByText('Hanya membaca status perangkat. Tidak dapat mengontrol HP.')).toBeTruthy()
-    expect(screen.getByRole('combobox', { name: 'Durasi sesi' }).textContent).toContain('30 hari')
+    expect(screen.getByText('Melihat layar atau menggerakkan HP')).toBeTruthy()
+    expect(screen.getByRole('combobox', { name: 'Berlaku selama' }).textContent).toContain('30 hari')
     fireEvent.click(screen.getByRole('checkbox', { name: 'Android Test' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Izinkan perangkat terpilih' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Izinkan' }))
 
     await waitFor(() => expect(onDecision).toHaveBeenCalledOnce())
     const decision = onDecision.mock.calls[0][0] as { decision: string; deviceIds: string[]; expiresAt?: string }
@@ -73,8 +80,8 @@ describe('AgentConsentPanel', () => {
     const now = Date.now()
     const { unmount } = render(<AgentConsentPanel view={{ ...view, scope: 'devices:control' }} onDecision={onDecision} />)
 
-    expect(screen.getByText('Izinkan agent mengontrol HP pilihan (bisa pilih satu atau beberapa HP). Akses dapat dicabut kapan saja.')).toBeTruthy()
-    fireEvent.click(screen.getByRole('combobox', { name: 'Durasi sesi' }))
+    expect(screen.getByText('Membuka aplikasi, mengetik, dan menekan tombol apa pun, termasuk tombol posting')).toBeTruthy()
+    fireEvent.click(screen.getByRole('combobox', { name: 'Berlaku selama' }))
     for (const label of [
       '24 jam',
       '1 minggu',
@@ -90,7 +97,7 @@ describe('AgentConsentPanel', () => {
     // Multi-device selection: checking second keeps first checked.
     fireEvent.click(screen.getByRole('checkbox', { name: 'Android Office' }))
     fireEvent.click(screen.getByRole('checkbox', { name: 'Android Test' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Izinkan perangkat terpilih' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Izinkan' }))
 
     await waitFor(() => expect(onDecision).toHaveBeenCalledOnce())
     const bounded = onDecision.mock.calls[0][0] as { decision: string; deviceIds: string[]; expiresAt?: string }
@@ -103,11 +110,10 @@ describe('AgentConsentPanel', () => {
     unmount()
     const onNever = vi.fn().mockResolvedValue(undefined)
     render(<AgentConsentPanel view={{ ...view, scope: 'devices:control' }} controlKind="native" onDecision={onNever} />)
-    fireEvent.click(screen.getByRole('combobox', { name: 'Durasi sesi' }))
+    fireEvent.click(screen.getByRole('combobox', { name: 'Berlaku selama' }))
     fireEvent.click(screen.getByRole('option', { name: 'Tidak kedaluwarsa (sampai dicabut)' }))
-    expect(screen.getByText('Sesi tetap aktif tanpa batas waktu sampai Anda mencabutnya di menu Akses Agent.')).toBeTruthy()
     fireEvent.click(screen.getByRole('checkbox', { name: 'Android Office' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Izinkan perangkat terpilih' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Izinkan' }))
 
     await waitFor(() => expect(onNever).toHaveBeenCalledWith({
       decision: 'approved',
@@ -121,12 +127,12 @@ describe('AgentConsentPanel', () => {
     const now = Date.now()
     render(<AgentConsentPanel view={{ ...view, scope: 'devices:control' }} controlKind="native" onDecision={onDecision} />)
 
-    expect(screen.getByText('Izinkan agent mengontrol HP pilihan (bisa pilih satu atau beberapa HP). Akses dapat dicabut kapan saja.')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Izinkan perangkat terpilih' }))
-    expect(screen.getByRole('alert').textContent).toBe('Pilih minimal satu perangkat untuk memberikan akses kontrol.')
+    expect(screen.getByText('Membuka aplikasi, mengetik, dan menekan tombol apa pun, termasuk tombol posting')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Izinkan' }))
+    expect(screen.getByRole('alert').textContent).toBe('Pilih minimal satu HP.')
     fireEvent.click(screen.getByRole('button', { name: 'Pilih semua' }))
     expect(screen.getByRole('button', { name: 'Hapus semua' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Izinkan perangkat terpilih' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Izinkan' }))
 
     await waitFor(() => expect(onDecision).toHaveBeenCalledOnce())
     const decision = onDecision.mock.calls[0][0] as { decision: string; deviceIds: string[]; expiresAt?: string }

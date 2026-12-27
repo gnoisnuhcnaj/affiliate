@@ -8,6 +8,7 @@ import type { NativeMobileSession } from '@/connector/protocol/native-mobile-ses
 import { createNativeCalibrationMcpTools } from './native-calibration-tools'
 import { combineNativeLocalTools, createNativeFlowMcpTools, type FlowToolPrincipal } from './native-flow-tools'
 import { createLearningTapGuard } from './native-tap-guard'
+import { createNativeWebsiteMcpTools } from './native-website-tools'
 import { createNativeClientSessionStore, NativeAuthError, NativeConnectorUnavailableError } from './native-client-sessions'
 import { handleNativeLifecycle } from './native-lifecycle'
 import { handleNativeUserRequest } from './native-user-http'
@@ -34,6 +35,7 @@ export async function handleNativeControlGateway(
     ? combineNativeLocalTools<FlowToolPrincipal>(
         createNativeCalibrationMcpTools({ appDb: options.appDb, workspaceId: binding.workspaceId }),
         createNativeFlowMcpTools({ appDb: options.appDb, workspaceId: binding.workspaceId }),
+        createNativeWebsiteMcpTools({ appDb: options.appDb }),
       )
     : undefined
   const guard = options?.appDb
@@ -91,7 +93,7 @@ export async function handleNativeControlGateway(
             const serials = [...new Set(devices.map(device => device.serial))].sort()
             if (serials.length === 0) throw new NativeConnectorUnavailableError('Native delegated device unavailable')
             const calibrationHint = localTools
-              ? ' To calibrate TikTok/Shopee/Instagram/Facebook UI selectors live without redeploying: inspect recent errors with livou_get_mobile_calibration, read the phone screen with mobile_list_elements_on_screen, dry-run candidate patterns with livou_diagnose_mobile_screen, and save overrides with livou_update_mobile_calibration. To teach or repair a step-by-step flow (uploading a video on any platform, or reading Shopee post performance), begin with livou_start_phone_flow, report each step with livou_report_phone_flow_step, then save with livou_save_phone_flow.'
+              ? ' To calibrate or repair a phone for uploading a video (any platform) or reading Shopee post performance, call livou_try_phone_flow first: the phone replays the best known steps by itself in about two minutes. Follow it with livou_get_phone_try and correct only the step it names. Explore by hand with livou_start_phone_flow only if that is not enough. Single built-in button patterns can still be tuned: inspect recent errors with livou_get_mobile_calibration, dry-run candidates with livou_diagnose_mobile_screen, and save them with livou_update_mobile_calibration. For website data use livou_list_content, livou_list_products, livou_list_accounts and livou_list_uploads.'
               : ''
             const deviceHint = serials.length === 1
               ? `Delegated Android device serial: ${JSON.stringify(serials[0])}.`

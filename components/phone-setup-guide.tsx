@@ -1,17 +1,10 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { CheckIcon, Download, PartyPopper, RefreshCw, TriangleAlertIcon } from 'lucide-react'
+import { Download, PartyPopper, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
 import { PlatformLogoMark } from '@/components/accounts-shared-ui'
-import {
-  Stepper,
-  StepperIndicator,
-  StepperItem,
-  StepperNav,
-  StepperSeparator,
-  StepperTitle,
-} from '@/components/reui/stepper'
+import { GuideSteps, Hint, Waiting } from '@/components/guide-steps'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
@@ -91,15 +84,6 @@ const STEP_TITLES: Record<SetupStepId, string> = {
   screen: 'Matikan kunci layar',
   control: 'Uji gerak HP',
   accounts: 'Login aplikasi',
-}
-
-/** Same trick as the calibration steps: the number only decides which row is the active one. */
-const ACTIVE_ROW = 1
-
-function Hint({ children, problem = false }: { children: ReactNode; problem?: boolean }) {
-  return (
-    <p className={cn('text-sm leading-5', problem ? 'text-destructive' : 'text-muted-foreground')}>{children}</p>
-  )
 }
 
 /**
@@ -295,65 +279,24 @@ export function PhoneSetupGuide({
   return (
     <div className="flex flex-col gap-4">
       {failed && <Hint problem>Status belum bisa diperbarui. Dicoba lagi otomatis.</Hint>}
-      <Stepper
-        role="list"
-        aria-orientation={undefined}
-        orientation="vertical"
-        value={ACTIVE_ROW}
-        indicators={{
-          completed: <CheckIcon className="size-3.5" aria-label="Selesai" />,
-          failed: <TriangleAlertIcon className="size-3.5" aria-label="Perlu dibereskan" />,
-        }}
-      >
-        <StepperNav className="w-full">
-          {steps.map((step, index) => {
-            const current = step.status === 'current'
-            const last = index === steps.length - 1
-            return (
-              <StepperItem
-                key={step.id}
-                role="listitem"
-                aria-current={current ? 'step' : undefined}
-                step={current ? ACTIVE_ROW : ACTIVE_ROW + 1 + index}
-                completed={step.status === 'done'}
-                failed={step.problem === true}
-                className="relative items-start"
-              >
-                <div className={cn('flex w-full items-start gap-3', !last && 'pb-6')}>
-                  <StepperIndicator className="data-[state=completed]:bg-success data-[state=completed]:text-white data-[state=inactive]:border data-[state=inactive]:border-border">
-                    {index + 1}
-                  </StepperIndicator>
-                  <div className="mt-1 flex min-w-0 flex-1 flex-col gap-3">
-                    <StepperTitle className={cn(step.status === 'waiting' && 'text-muted-foreground')}>
-                      {STEP_TITLES[step.id]}
-                      {step.status === 'done' && step.id === 'computer' && computer && (
-                        <span className="ml-2 font-normal text-muted-foreground">{computer.name}</span>
-                      )}
-                      {step.status === 'done' && step.id === 'allow' && phone && (
-                        <span className="ml-2 font-normal text-muted-foreground">{phone.name}</span>
-                      )}
-                    </StepperTitle>
-                    {current && renderBody(step)}
-                  </div>
-                </div>
-                {!last && (
-                  <StepperSeparator className="bg-border group-data-[state=completed]/step:bg-success absolute top-7 left-3 m-0 -translate-x-1/2 group-data-[orientation=vertical]/stepper-nav:h-[calc(100%-2rem)]" />
-                )}
-              </StepperItem>
-            )
-          })}
-        </StepperNav>
-      </Stepper>
+      <GuideSteps
+        steps={steps.map((step) => ({
+          id: step.id,
+          title: STEP_TITLES[step.id],
+          detail:
+            step.status !== 'done'
+              ? undefined
+              : step.id === 'computer'
+                ? computer?.name
+                : step.id === 'allow'
+                  ? phone?.name
+                  : undefined,
+          status: step.status,
+          problem: step.problem,
+          body: step.status === 'current' ? renderBody(step) : null,
+        }))}
+      />
     </div>
-  )
-}
-
-function Waiting({ children }: { children: ReactNode }) {
-  return (
-    <p className="flex items-center gap-2 text-sm leading-5" role="status">
-      <Spinner className="size-4 shrink-0" aria-hidden="true" role={undefined} aria-label={undefined} />
-      {children}
-    </p>
   )
 }
 

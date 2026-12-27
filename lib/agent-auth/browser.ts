@@ -90,7 +90,7 @@ export async function handleAgentBrowserRequest(request: Request, db: DbConnecti
       }
       if (body?.action === 'decide') {
         const result = await decideAgentConsent(tx, session.principal, workspaceId, origin, { id: body.consentId, confirmation: body.confirmation, decision: body.decision, ...(body.decision === 'approved' ? { deviceIds: body.deviceIds, ...(body.expiresAt ? { expiresAt: body.expiresAt } : {}) } : {}) }, Date.now(), scope)
-        return { callbackUrl: agentConsentCallback(result) }
+        return { callbackUrl: agentConsentCallback(result), ...(result.decision === 'approved' && { delegationId: result.delegationId }) }
       }
       if (body?.action === 'revoke') return revokeAgentDelegation(tx, session.principal, workspaceId, body.delegationId)
       stage = 'workspace'

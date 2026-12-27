@@ -125,6 +125,9 @@ Indeks seluruh keputusan arsitektur **Affiliate LivouGroup** (`ADR-0001` sampai 
 | [ADR-0101](0101-tidak-posting-bila-akun-aktif-tidak-terbaca.md) | Tidak posting bila akun aktif tidak terbaca, keluar dari siaran Live Shopee dengan satu BACK, dan produk Shopee dicari bersama mereknya | Diterima |
 | [ADR-0102](0102-nomor-permintaan-mcp-bisa-dipakai-ulang.md) | Nomor permintaan MCP bisa dipakai ulang: perintah berbeda tidak ditolak, jawaban lama tidak dipakai untuk membaca layar | Diterima |
 | [ADR-0103](0103-pulih-sendiri-setelah-perintah-hp-tidak-pasti.md) | Setelah perintah HP yang tidak pasti, server dan aplikasi PC pulih sendiri tanpa mengulang aksinya | Diterima (mengubah sebagian ADR-0084) |
+| [ADR-0104](0104-menghubungkan-claude-tanpa-istilah-teknis.md) | Panduan Hubungkan Claude yang selesai sendiri, halaman izin berbahasa sehari-hari, slot kosong tidak merah | Diterima |
+| [ADR-0105](0105-satu-sambungan-claude-untuk-hp-dan-data-website.md) | Satu sambungan Claude untuk HP dan data website, tanpa memilih izin | Diterima (mengganti sebagian ADR-0104) |
+| [ADR-0106](0106-hp-mencoba-dulu-sebelum-claude.md) | HP mencoba langkah yang sudah dikenal tanpa AI; Claude hanya membetulkan langkah yang berhenti | Diterima (mengubah sebagian ADR-0097 dan 0098) |
 | [ADR-0090](0090-snapshot-gambar-frame-diskusi-ke-object-storage.md) | Snapshot Gambar Dasar Lampiran Frame Diskusi ke Object Storage | Diterima |
 
 ## 7. Infrastruktur & Lingkungan

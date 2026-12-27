@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { NativeAgentAccess } from '@/components/native-agent-access'
 
 // happy-dom cancels native Web Animations with rejected promises on cleanup.
@@ -23,6 +23,10 @@ vi.mock('@/components/agent-consent-flow', () => ({
     <p>Consent {props.controlKind}: {props.endpoint}</p>
   ),
 }))
+vi.mock('@/components/connect-claude-guide', () => ({
+  ConnectClaudeGuide: (props: { endpoint: string }) => <p>Guide: {props.endpoint}</p>,
+}))
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/components/agent-grant-flow', () => ({
   AgentGrantFlow: (props: { endpoint: string }) => <p>Grants: {props.endpoint}</p>,
 }))
@@ -34,36 +38,14 @@ afterEach(() => {
 
 const props = {
   workspaceId: 'office',
-  mcpUrl: 'https://example.test/api/agent-mcp/native',
   pendingConsent: true,
 }
 
-it('renders Remote MCP heading, readonly URL, copy button, client tabs, grants, and collapsed manual registration', async () => {
-  const writeText = vi.fn(async () => {})
-  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
-
+it('guides the connection, lists connected agents, and keeps manual registration folded away', () => {
   render(<NativeAgentAccess {...props} />)
-  expect(screen.getByText('Remote MCP')).toBeTruthy()
   expect(screen.getByText('Consent native: /api/agent-mcp/native/auth/office')).toBeTruthy()
+  expect(screen.getByText('Guide: /api/agent-mcp/native/auth/office')).toBeTruthy()
   expect(screen.getByText('Grants: /api/agent-mcp/native/auth/office')).toBeTruthy()
-
-  const urlInput = screen.getByLabelText('Alamat Remote MCP') as HTMLInputElement
-  expect(urlInput.readOnly).toBe(true)
-  expect(urlInput.value).toBe('https://example.test/api/agent-mcp/native')
-
-  fireEvent.click(screen.getByRole('button', { name: 'Salin URL' }))
-  await waitFor(() => expect(writeText).toHaveBeenCalledWith('https://example.test/api/agent-mcp/native'))
-  expect(await screen.findByRole('button', { name: 'Tersalin' })).toBeTruthy()
-
-  // Client setup tabs: Claude Code, Antigravity, Codex.
-  expect(screen.getByRole('tab', { name: 'Claude Code' })).toBeTruthy()
-  expect(screen.getByText(/claude mcp add --transport http mobile/)).toBeTruthy()
-  fireEvent.click(screen.getByRole('tab', { name: 'Antigravity' }))
-  expect(await screen.findByText(/mcp_config\.json/)).toBeTruthy()
-  fireEvent.click(screen.getByRole('tab', { name: 'Codex' }))
-  expect(await screen.findByText(/codex mcp add mobile --url/)).toBeTruthy()
-
-  // Manual OAuth client registration starts closed inside Collapsible.
   expect(screen.getByRole('button', { name: 'Opsi lanjutan: Daftarkan Client OAuth manual' })).toBeTruthy()
   expect(screen.queryByLabelText('Nama client')).toBeNull()
 })
@@ -115,16 +97,4 @@ it('registers the explicit client callback on the server-bound workspace without
       client: { id: 'client-fixture', name: 'Fixture client', redirectUris: ['http://127.0.0.1:54321/callback'] },
     }),
   })
-})
-
-it('discovers mcpUrl via /api/agent-mcp/native/auth/current when mcpUrl prop is omitted and handles unavailable state', async () => {
-  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ mcpUrl: 'https://example.test/api/agent-mcp/native' })))
-  const { unmount } = render(<NativeAgentAccess />)
-  const input = await screen.findByLabelText('Alamat Remote MCP') as HTMLInputElement
-  expect(input.value).toBe('https://example.test/api/agent-mcp/native')
-  unmount()
-
-  vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 503 })))
-  render(<NativeAgentAccess />)
-  expect(await screen.findByText('Remote MCP belum tersedia untuk workspace ini.')).toBeTruthy()
 })

@@ -44,7 +44,7 @@ it('renders AgentConsentFlow directly when a native pending OAuth cookie is pres
   })
 })
 
-it('renders NativeAgentAccess with server-bound workspaceId and mcpUrl when no pending cookie is present', async () => {
+it('renders NativeAgentAccess with the server-bound workspaceId when no pending cookie is present', async () => {
   fixture.enabled = true
   fixture.pending = false
   const page = await Page() as ReactElement<{ children: [ReactElement, ReactElement<{ workspaceId: string; mcpUrl: string; pendingConsent: boolean }>] }>
@@ -53,7 +53,6 @@ it('renders NativeAgentAccess with server-bound workspaceId and mcpUrl when no p
   expect(nativeAccess.type).toBe(NativeAgentAccess)
   expect(nativeAccess.props).toMatchObject({
     workspaceId: 'office',
-    mcpUrl: 'https://example.test/api/agent-mcp/native',
     pendingConsent: false,
   })
 })

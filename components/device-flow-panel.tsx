@@ -1,8 +1,9 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { CheckIcon, SparklesIcon, TriangleAlertIcon } from 'lucide-react'
+import { CheckIcon, LinkIcon, PlayIcon, SparklesIcon, TriangleAlertIcon } from 'lucide-react'
 import { toast } from 'sonner'
+import { ConnectClaudeDialog, readPhoneAgentAccess } from '@/components/connect-claude-guide'
 import { Badge } from '@/components/reui/badge'
 import {
   Stepper,
@@ -112,9 +113,9 @@ const FLOW_TEXT: Record<MobileFlowKind, FlowText> = {
 function describeUncalibrated(kind: MobileFlowKind, lastJob: LastPhoneJob | undefined): FlowSummary {
   if (kind === 'read_metrics') {
     return {
-      label: 'Belum dikalibrasi',
+      label: 'Belum dicoba',
       tone: 'muted',
-      hint: 'Claude mencari caranya sekali di HP ini. Setelah itu web menjalankannya sendiri.',
+      hint: 'HP mencoba sendiri langkah yang sudah dikenal, sekitar 2 menit. Claude hanya perlu kalau ada yang tidak cocok.',
     }
   }
   const status = describePhoneJob(lastJob)
@@ -122,8 +123,8 @@ function describeUncalibrated(kind: MobileFlowKind, lastJob: LastPhoneJob | unde
     ...status,
     hint:
       status.tone === 'destructive'
-        ? `${lastJob?.message ?? 'Upload terakhir gagal.'} Claude bisa mengajarkan langkah yang cocok untuk HP ini.`
-        : 'Upload memakai langkah bawaan. Kalau tidak cocok di HP ini, Claude bisa mengajarkan langkahnya.',
+        ? `${lastJob?.message ?? 'Upload terakhir gagal.'} Coba dulu di HP ini untuk melihat langkah yang tidak cocok.`
+        : 'HP mencoba sendiri langkah yang sudah dikenal, sekitar 2 menit, tanpa menerbitkan apa pun.',
   }
 }
 
@@ -146,7 +147,7 @@ export function summarizeFlow(flow: DeviceFlowView, awaitingAgent: boolean, last
     return {
       label: 'Menunggu Claude',
       tone: 'info',
-      hint: 'Perintah sudah disalin. Tempel di Claude Code, lalu langkahnya muncul di sini.',
+      hint: 'Perintah sudah disalin. Tempel di obrolan Claude, lalu langkahnya muncul di sini.',
     }
   }
   if (active?.broken) return { label: 'Perlu kalibrasi', tone: 'destructive', hint: text.broken }
@@ -168,7 +169,7 @@ export function summarizeFlow(flow: DeviceFlowView, awaitingAgent: boolean, last
   }
   if (run?.status === 'stalled') {
     return run.mode === 'learn'
-      ? { label: 'Terhenti', tone: 'warning', hint: 'Claude berhenti memberi kabar. Lanjutkan di Claude Code atau mulai lagi.' }
+      ? { label: 'Terhenti', tone: 'warning', hint: 'Claude berhenti memberi kabar. Lanjutkan di obrolannya atau mulai lagi.' }
       : { label: 'Belum diuji', tone: 'warning', hint: 'PC kantor belum mengambil uji ini. Pastikan PC menyala, Connector versi terbaru, dan HP tidak sedang posting.' }
   }
   if (run?.status === 'failed') {
@@ -337,6 +338,17 @@ export function DeviceFlowPanel({
   const [confirming, setConfirming] = useState<FlowVersionView | null>(null)
   /** Run on screen when the command was copied; a different one means the agent has started. */
   const [awaiting, setAwaiting] = useState<{ previousRunId: string | null } | null>(null)
+  /** False only when we know that no agent may use a phone; an unread answer changes nothing. */
+  const [claudeConnected, setClaudeConnected] = useState<boolean | null>(null)
+  const [connecting, setConnecting] = useState(false)
+
+  const checkClaude = useCallback(() => {
+    readPhoneAgentAccess().then(
+      (access) => setClaudeConnected(access ? access.grants.length > 0 : null),
+      () => undefined,
+    )
+  }, [])
+  useEffect(checkClaude, [checkClaude])
 
   const refresh = useCallback(async () => {
     try {
@@ -398,21 +410,23 @@ export function DeviceFlowPanel({
     []
 
   const copyCommand = () => {
-    const verb = versions.length > 0 ? 'Kalibrasi ulang' : 'Kalibrasi'
     copyWithToast(
-      `${verb} alur ${FLOW_TEXT[kind].title} ${platformLabel} di HP "${displayName}" (device ${deviceId}, kind ${kind}) lewat MCP livou-mobile. Mulai dengan livou_start_phone_flow, laporkan tiap langkah dengan livou_report_phone_flow_step, lalu simpan dengan livou_save_phone_flow.`,
+      `Kalibrasi ${FLOW_TEXT[kind].title} ${platformLabel} di HP "${displayName}" (device ${deviceId}, platform ${platform}, kind ${kind}) lewat MCP livou-mobile. Mulai dengan livou_try_phone_flow, lalu ikuti petunjuk "next" di setiap hasilnya sampai lolos. Ceritakan kemajuannya dengan bahasa Indonesia sederhana.`,
       'Perintah untuk Claude',
     )
     setAwaiting({ previousRunId: run?.id ?? null })
   }
 
-  const act = async (action: 'test' | 'activate' | 'deactivate', version: FlowVersionView, done: string) => {
-    setBusy(`${action}:${version.id}`)
+  const act = (action: 'test' | 'activate' | 'deactivate', version: FlowVersionView, done: string) =>
+    send(`${action}:${version.id}`, { action, flowId: version.id }, done)
+
+  const send = async (key: string, body: Record<string, string>, done: string) => {
+    setBusy(key)
     try {
       const response = await fetch(DEVICE_FLOWS_ENDPOINT, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, flowId: version.id }),
+        body: JSON.stringify(body),
       })
       const payload = (await response.json().catch(() => null)) as { error?: string } | null
       if (!response.ok) {
@@ -465,14 +479,36 @@ export function DeviceFlowPanel({
                 Pakai versi ini
               </Button>
             )}
+            {versions.length === 0 && (
+              <Button
+                size="sm"
+                disabled={!live || busy !== null}
+                onClick={() =>
+                  void send('try', { action: 'try', deviceId, platform, kind }, `${displayName} akan mencoba sendiri. Jangan sentuh HP-nya dulu.`)
+                }
+              >
+                <PlayIcon data-icon="inline-start" aria-hidden="true" />
+                Coba di HP ini
+              </Button>
+            )}
             <Button
               size="sm"
-              variant={readyToUse || (active && !active.broken) ? 'outline' : 'default'}
+              variant={versions.length === 0 || readyToUse || (active && !active.broken) ? 'outline' : 'default'}
               disabled={!live}
-              onClick={copyCommand}
+              onClick={claudeConnected === false ? () => setConnecting(true) : copyCommand}
             >
-              <SparklesIcon data-icon="inline-start" aria-hidden="true" />
-              {awaiting ? 'Salin lagi' : versions.length > 0 ? 'Kalibrasi ulang' : 'Kalibrasi dengan Claude'}
+              {claudeConnected === false ? (
+                <LinkIcon data-icon="inline-start" aria-hidden="true" />
+              ) : (
+                <SparklesIcon data-icon="inline-start" aria-hidden="true" />
+              )}
+              {claudeConnected === false
+                ? 'Hubungkan Claude'
+                : awaiting
+                  ? 'Salin lagi'
+                  : versions.length > 0
+                    ? 'Kalibrasi ulang'
+                    : 'Kalibrasi dengan Claude'}
             </Button>
             {retestTarget && (
               <Button
@@ -485,6 +521,11 @@ export function DeviceFlowPanel({
               </Button>
             )}
           </div>
+        )}
+        {!open && live && claudeConnected === false && (
+          <p className="text-xs leading-4 text-muted-foreground">
+            Kalibrasi dikerjakan Claude, jadi hubungkan dulu. Setelah itu tombol ini menjadi Kalibrasi.
+          </p>
         )}
         {!live && <p className="text-xs leading-4 text-muted-foreground">HP sedang offline. Sambungkan dulu ke PC kantor.</p>}
 
@@ -544,6 +585,13 @@ export function DeviceFlowPanel({
         )}
       </SmoothAccordionContent>
 
+      <ConnectClaudeDialog
+        open={connecting}
+        onOpenChange={(next) => {
+          setConnecting(next)
+          if (!next) checkClaude()
+        }}
+      />
       <AlertDialog open={confirming !== null} onOpenChange={(open) => !open && setConfirming(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>

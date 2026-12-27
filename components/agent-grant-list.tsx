@@ -24,6 +24,8 @@ export type AgentGrantRow = {
   deviceNames: string[]
   scope: 'devices:read' | 'devices:control'
   expiresAt: string
+  /** Also reads the website data; absent where that cannot be given. */
+  websiteData?: boolean
 }
 
 export function AgentGrantList({
@@ -63,9 +65,9 @@ export function AgentGrantList({
 
   return (
     <section className="flex min-w-0 flex-col gap-3">
-      <h2 className="font-heading text-sm font-medium text-foreground">Sesi agent aktif</h2>
+      <h2 className="font-heading text-sm font-medium text-foreground">Agent yang terhubung</h2>
       {grants.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Belum ada sesi agent aktif.</p>
+        <p className="text-sm text-muted-foreground">Belum ada agent yang terhubung.</p>
       ) : (
         <div className="flex min-w-0 flex-col gap-2">
           {grants.map(grant => {

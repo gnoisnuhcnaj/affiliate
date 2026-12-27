@@ -35,7 +35,11 @@ export function AgentConsentFlow({
       if (target.origin !== window.location.origin) throw new Error('Endpoint berbeda origin')
       const detailsResponse = await fetch(target, { cache: 'no-store' })
       if (!detailsResponse.ok) throw new Error('Akses workspace belum tersedia')
-      const details = await detailsResponse.json() as { workspaceName: string; devices: Array<{ id: string; name: string }> }
+      const details = await detailsResponse.json() as {
+        workspaceName: string
+        devices: Array<{ id: string; name: string }>
+        mayGiveWebsiteData?: boolean
+      }
       const command = authorizationJson === undefined
         ? { action: 'resume' }
         : { action: 'begin', authorization: JSON.parse(authorizationJson) as Record<string, string> }
@@ -65,11 +69,12 @@ export function AgentConsentFlow({
         clientName: request.client.name,
         workspaceName: details.workspaceName,
         devices: details.devices,
+        websiteData: details.mayGiveWebsiteData === true,
         scope: request.scope,
         expiresAt: request.expiresAt,
       })
     } catch {
-      setError('Persetujuan agent belum dapat dimuat. Tidak ada akses yang diberikan.')
+      setError('Halaman izin belum bisa dimuat. Belum ada akses yang diberikan. Kalau tetap gagal, ulangi dari Claude.')
     } finally {
       running.current = false
       setLoading(false)
