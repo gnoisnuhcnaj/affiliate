@@ -36,7 +36,7 @@ export default async function AgentAccessPage() {
         <div className="flex flex-wrap items-center gap-2">
           {choices.length > 0 && nativeControlConfigured() && (
             <Button asChild variant="outline" size="sm">
-              <Link href="/agent-access/native">Remote MCP</Link>
+              <Link href="/agent-access/native">Hubungkan Claude</Link>
             </Button>
           )}
           <Button asChild variant="outline" size="sm">

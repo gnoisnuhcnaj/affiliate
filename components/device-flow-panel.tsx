@@ -1,8 +1,9 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { CheckIcon, SparklesIcon, TriangleAlertIcon } from 'lucide-react'
+import { CheckIcon, LinkIcon, SparklesIcon, TriangleAlertIcon } from 'lucide-react'
 import { toast } from 'sonner'
+import { ConnectClaudeDialog, readPhoneAgentAccess } from '@/components/connect-claude-guide'
 import { Badge } from '@/components/reui/badge'
 import {
   Stepper,
@@ -146,7 +147,7 @@ export function summarizeFlow(flow: DeviceFlowView, awaitingAgent: boolean, last
     return {
       label: 'Menunggu Claude',
       tone: 'info',
-      hint: 'Perintah sudah disalin. Tempel di Claude Code, lalu langkahnya muncul di sini.',
+      hint: 'Perintah sudah disalin. Tempel di obrolan Claude, lalu langkahnya muncul di sini.',
     }
   }
   if (active?.broken) return { label: 'Perlu kalibrasi', tone: 'destructive', hint: text.broken }
@@ -168,7 +169,7 @@ export function summarizeFlow(flow: DeviceFlowView, awaitingAgent: boolean, last
   }
   if (run?.status === 'stalled') {
     return run.mode === 'learn'
-      ? { label: 'Terhenti', tone: 'warning', hint: 'Claude berhenti memberi kabar. Lanjutkan di Claude Code atau mulai lagi.' }
+      ? { label: 'Terhenti', tone: 'warning', hint: 'Claude berhenti memberi kabar. Lanjutkan di obrolannya atau mulai lagi.' }
       : { label: 'Belum diuji', tone: 'warning', hint: 'PC kantor belum mengambil uji ini. Pastikan PC menyala, Connector versi terbaru, dan HP tidak sedang posting.' }
   }
   if (run?.status === 'failed') {
@@ -337,6 +338,17 @@ export function DeviceFlowPanel({
   const [confirming, setConfirming] = useState<FlowVersionView | null>(null)
   /** Run on screen when the command was copied; a different one means the agent has started. */
   const [awaiting, setAwaiting] = useState<{ previousRunId: string | null } | null>(null)
+  /** False only when we know that no agent may use a phone; an unread answer changes nothing. */
+  const [claudeConnected, setClaudeConnected] = useState<boolean | null>(null)
+  const [connecting, setConnecting] = useState(false)
+
+  const checkClaude = useCallback(() => {
+    readPhoneAgentAccess().then(
+      (access) => setClaudeConnected(access ? access.grants.length > 0 : null),
+      () => undefined,
+    )
+  }, [])
+  useEffect(checkClaude, [checkClaude])
 
   const refresh = useCallback(async () => {
     try {
@@ -469,10 +481,20 @@ export function DeviceFlowPanel({
               size="sm"
               variant={readyToUse || (active && !active.broken) ? 'outline' : 'default'}
               disabled={!live}
-              onClick={copyCommand}
+              onClick={claudeConnected === false ? () => setConnecting(true) : copyCommand}
             >
-              <SparklesIcon data-icon="inline-start" aria-hidden="true" />
-              {awaiting ? 'Salin lagi' : versions.length > 0 ? 'Kalibrasi ulang' : 'Kalibrasi dengan Claude'}
+              {claudeConnected === false ? (
+                <LinkIcon data-icon="inline-start" aria-hidden="true" />
+              ) : (
+                <SparklesIcon data-icon="inline-start" aria-hidden="true" />
+              )}
+              {claudeConnected === false
+                ? 'Hubungkan Claude'
+                : awaiting
+                  ? 'Salin lagi'
+                  : versions.length > 0
+                    ? 'Kalibrasi ulang'
+                    : 'Kalibrasi dengan Claude'}
             </Button>
             {retestTarget && (
               <Button
@@ -485,6 +507,11 @@ export function DeviceFlowPanel({
               </Button>
             )}
           </div>
+        )}
+        {!open && live && claudeConnected === false && (
+          <p className="text-xs leading-4 text-muted-foreground">
+            Kalibrasi dikerjakan Claude, jadi hubungkan dulu. Setelah itu tombol ini menjadi Kalibrasi.
+          </p>
         )}
         {!live && <p className="text-xs leading-4 text-muted-foreground">HP sedang offline. Sambungkan dulu ke PC kantor.</p>}
 
@@ -544,6 +571,13 @@ export function DeviceFlowPanel({
         )}
       </SmoothAccordionContent>
 
+      <ConnectClaudeDialog
+        open={connecting}
+        onOpenChange={(next) => {
+          setConnecting(next)
+          if (!next) checkClaude()
+        }}
+      />
       <AlertDialog open={confirming !== null} onOpenChange={(open) => !open && setConfirming(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>

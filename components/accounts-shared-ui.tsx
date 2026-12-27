@@ -107,15 +107,11 @@ export function maskKtpNumber(value: string | null | undefined): string {
   return `${digits.slice(0, 4)}${'•'.repeat(digits.length - 8)}${digits.slice(-4)}`
 }
 
+/** Never shows the value: it can be a connection address that gives access to the website. */
 export function copyWithToast(value: string, label: string) {
-  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-    void navigator.clipboard.writeText(value).then(
-      () => toast.success(`${label} disalin ke clipboard.`),
-      () => toast.success(`${label}: ${value}`),
-    )
-    return
-  }
-  toast.success(`${label}: ${value}`)
+  const failed = () => toast.error(`${label} belum tersalin. Coba lagi.`)
+  if (!navigator.clipboard?.writeText) return failed()
+  void navigator.clipboard.writeText(value).then(() => toast.success(`${label} disalin.`), failed)
 }
 
 export function ConnectedSyncText({

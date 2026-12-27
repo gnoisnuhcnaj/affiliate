@@ -1048,10 +1048,12 @@ export function DeviceDetailSheet({
                                   isSyncing={checking || isCheckQueued}
                                   stagger={idx + (comboNum - 1)}
                                 />
-                              ) : (
+                              ) : occupant ? (
                                 <span className="shrink-0 text-xs leading-4 font-medium text-destructive">
                                   Not connected
                                 </span>
+                              ) : (
+                                <span className="shrink-0 text-xs leading-4 text-muted-foreground">Pilih akun</span>
                               )}
                               <ChevronDown
                                 aria-hidden="true"

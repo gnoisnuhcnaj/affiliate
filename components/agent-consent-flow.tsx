@@ -69,7 +69,7 @@ export function AgentConsentFlow({
         expiresAt: request.expiresAt,
       })
     } catch {
-      setError('Persetujuan agent belum dapat dimuat. Tidak ada akses yang diberikan.')
+      setError('Halaman izin belum bisa dimuat. Belum ada akses yang diberikan. Kalau tetap gagal, ulangi dari Claude.')
     } finally {
       running.current = false
       setLoading(false)

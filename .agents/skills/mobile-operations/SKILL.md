@@ -111,7 +111,7 @@ When an office Android phone fails to find a button (for example after a TikTok,
 2. **Observe the real app screen (read-only):** Sequentially call `mobile_launch_app` and `mobile_list_elements_on_screen({ device, format: "json" })` (taking `mobile_take_screenshot` only if an unknown visual overlay is missing from the view tree). Never tap Publish/Post/Checkout during calibration.
 3. **Dry-run test candidate overrides first:** Call `livou_diagnose_mobile_screen({ platform, elementsText, candidateRoles })` using plain button text (`"buat video"`), Android resource IDs (`"com.shopee.id:id/btn_record"`), exact labels (`"exact:Buat Video"`), or bounded safe regex (`"re:\\b(buat|rekam)\\b"`). Confirm the missing `matchedRoles` flag or `detectedHandle`/`detectedMetrics` turns `true` before saving.
 4. **Save live to server database:** Call `livou_update_mobile_calibration({ platform, roles, packageNames?, notes, triggerAccountCheck? })`. All connected office Windows Connectors pull the updated `calibration` automatically on their next 15s poll cycle — zero redeploy and zero connector restart required.
-5. **Rollback anytime:** Call `livou_reset_mobile_calibration({ platform, role? })` (or click **Reset ke bawaan** under `/accounts` → **Perangkat & Connector** → **Akses Agent & Remote MCP**) to revert to built-in defaults immediately.
+5. **Rollback anytime:** Call `livou_reset_mobile_calibration({ platform, role? })` to revert to built-in defaults immediately.
 
 ## 8. Teaching a Phone Flow (ADR-0097)
 

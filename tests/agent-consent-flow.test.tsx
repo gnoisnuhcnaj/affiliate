@@ -40,7 +40,7 @@ describe('AgentConsentFlow', () => {
   it('auto-resumes when exactly one workspace is offered and requires explicit selection when multiple workspaces exist', async () => {
     const singleFetch = createFetch()
     const { unmount } = render(<AgentWorkspaceConsent workspaces={[{ id: 'workspace-a', name: 'Workspace Fixture' }]} />)
-    expect(await screen.findByText('Fixture Client')).toBeTruthy()
+    expect(await screen.findByText(/Izinkan Fixture Client/)).toBeTruthy()
     expect(singleFetch).toHaveBeenCalledTimes(2)
     expect(String(singleFetch.mock.calls[1][0])).toContain('/api/workspaces/workspace-a/agent-access')
     expect(JSON.parse(String(singleFetch.mock.calls[1][1]?.body))).toEqual({ action: 'resume' })
@@ -50,7 +50,7 @@ describe('AgentConsentFlow', () => {
     render(<AgentWorkspaceConsent workspaces={[{ id: 'workspace-a', name: 'Workspace Fixture' }, { id: 'workspace-b', name: 'Workspace Second' }]} />)
     expect(multiFetch).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Workspace Second' }))
-    expect(await screen.findByText('Fixture Client')).toBeTruthy()
+    expect(await screen.findByText(/Izinkan Fixture Client/)).toBeTruthy()
     expect(multiFetch).toHaveBeenCalledTimes(2)
     expect(String(multiFetch.mock.calls[1][0])).toContain('/api/workspaces/workspace-b/agent-access')
     expect(JSON.parse(String(multiFetch.mock.calls[1][1]?.body))).toEqual({ action: 'resume' })
@@ -61,8 +61,8 @@ describe('AgentConsentFlow', () => {
     const fetchMock = createFetch()
     const { container } = render(<AgentConsentFlow endpoint={endpoint} authorization={authorization} />)
 
-    expect(await screen.findByText('Fixture Client')).toBeTruthy()
-    expect(screen.getByText('Workspace Fixture')).toBeTruthy()
+    expect(await screen.findByText(/Izinkan Fixture Client/)).toBeTruthy()
+    expect(screen.getByText(/Workspace: Workspace Fixture/)).toBeTruthy()
     expect(screen.getByText('Android Fixture')).toBeTruthy()
     expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(String(fetchMock.mock.calls[0][0])).toContain(endpoint)
@@ -77,8 +77,8 @@ describe('AgentConsentFlow', () => {
     const fetchMock = createFetch(503)
     render(<AgentConsentFlow endpoint={endpoint} authorization={authorization} />)
     await screen.findByText('Android Fixture')
-    fireEvent.click(screen.getByRole('checkbox'))
-    fireEvent.click(screen.getByRole('button', { name: 'Izinkan perangkat terpilih' }))
+    expect((screen.getByRole('checkbox') as HTMLElement).getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: 'Izinkan' }))
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3))
     const decision = JSON.parse(String(fetchMock.mock.calls[2][1]?.body)) as Record<string, unknown>
@@ -102,10 +102,10 @@ describe('AgentConsentFlow', () => {
     vi.stubGlobal('location', { origin: window.location.origin, assign })
     render(<AgentConsentFlow endpoint={endpoint} controlKind="native" />)
     await screen.findByText('Android Fixture')
-    fireEvent.click(screen.getByRole('checkbox'))
-    fireEvent.click(screen.getByRole('combobox', { name: 'Durasi sesi' }))
+    expect((screen.getByRole('checkbox') as HTMLElement).getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(screen.getByRole('combobox', { name: 'Berlaku selama' }))
     fireEvent.click(screen.getByRole('option', { name: '24 jam' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Izinkan perangkat terpilih' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Izinkan' }))
 
     await waitFor(() => expect(assign).toHaveBeenCalledExactlyOnceWith(callback))
     const decision = JSON.parse(String(fetchMock.mock.calls[2][1]?.body)) as { expiresAt?: string; deviceIds: string[] }
@@ -133,8 +133,8 @@ describe('AgentConsentFlow', () => {
     vi.stubGlobal('location', { origin: window.location.origin, assign })
     render(<AgentConsentFlow endpoint={endpoint} authorization={authorization} />)
     await screen.findByText('Android Fixture')
-    fireEvent.click(screen.getByRole('checkbox'))
-    fireEvent.click(screen.getByRole('button', { name: 'Izinkan perangkat terpilih' }))
+    expect((screen.getByRole('checkbox') as HTMLElement).getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: 'Izinkan' }))
     await waitFor(() => expect(assign).toHaveBeenCalledExactlyOnceWith(callback))
   })
 
@@ -143,7 +143,7 @@ describe('AgentConsentFlow', () => {
     vi.stubGlobal('fetch', fetchMock)
     render(<AgentConsentFlow endpoint="https://callback.invalid/consent" authorization={authorization} />)
 
-    expect(await screen.findByText('Persetujuan agent belum dapat dimuat. Tidak ada akses yang diberikan.')).toBeTruthy()
+    expect(await screen.findByText(/Halaman izin belum bisa dimuat. Belum ada akses yang diberikan/)).toBeTruthy()
     expect(fetchMock).not.toHaveBeenCalled()
     expect(window.location.pathname).toBe('/')
   })

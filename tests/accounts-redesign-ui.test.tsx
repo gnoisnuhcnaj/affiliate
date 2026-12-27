@@ -255,9 +255,12 @@ describe('AgentAiPanel Founder scoped Agent permissions & one-time URL reveal', 
     fireEvent.keyDown(sheet, { key: 'Escape' })
     fireEvent.click(screen.getByRole('button', { name: '+ Hubungkan Agent' }))
     const createDialog = await screen.findByRole('dialog')
-    fireEvent.click(
-      within(createDialog).getByRole('button', { name: /Buat & Salin Koneksi Agent/ }),
-    )
+    // The phone comes with its own guide; website data keeps its safe defaults behind one button.
+    fireEvent.click(await within(createDialog).findByRole('button', { name: /Membaca data website/ }))
+    expect(within(createDialog).queryByLabelText('Akses Overview')).toBeNull()
+    fireEvent.click(within(createDialog).getByRole('button', { name: 'Atur izin' }))
+    expect(await within(createDialog).findByLabelText('Akses Overview')).toBeTruthy()
+    fireEvent.click(within(createDialog).getByRole('button', { name: 'Buat dan salin' }))
 
     const urlInput = (await within(createDialog).findByLabelText(
       'Alamat atau perintah koneksi Agent',

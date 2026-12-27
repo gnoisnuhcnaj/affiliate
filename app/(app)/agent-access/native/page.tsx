@@ -53,7 +53,6 @@ export default async function NativeAgentAccessPage() {
       </div>
       <NativeAgentAccess
         workspaceId={runtime.binding.workspaceId}
-        mcpUrl={`${runtime.binding.origin}/api/agent-mcp/native`}
         pendingConsent={false}
       />
     </div>

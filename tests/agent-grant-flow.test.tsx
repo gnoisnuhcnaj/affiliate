@@ -28,7 +28,7 @@ describe('AgentGrantFlow', () => {
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3))
     expect(fetchMock.mock.calls.map(([, init]) => init?.method ?? 'GET')).toEqual(['GET', 'POST', 'GET'])
-    expect(await screen.findByText('Belum ada sesi agent aktif.')).toBeTruthy()
+    expect(await screen.findByText('Belum ada agent yang terhubung.')).toBeTruthy()
   })
 
   it('rejects a cross-origin endpoint without issuing a fetch', async () => {

@@ -27,11 +27,14 @@ const run = (input: Partial<FlowRunView> = {}): FlowRunView => ({
 })
 
 let flow: DeviceFlowView
+/** What the website answers about connected agents; null when phone control is off. */
+let agents: { mcpUrl: string; grants: { id: string; scope: string; clientName: string; deviceNames: string[] }[] } | null
 const posts: unknown[] = []
 const copied = vi.fn(async () => undefined)
 
 beforeEach(() => {
   flow = { deviceId: 'hp-a', platform: 'shopee', kind: 'read_metrics', versions: [], run: null }
+  agents = null
   posts.length = 0
   copied.mockClear()
   vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: copied } })
@@ -42,6 +45,7 @@ beforeEach(() => {
         posts.push(JSON.parse(String(init.body)))
         return Response.json({ ok: true })
       }
+      if (_url.includes('/api/agent-mcp/')) return agents ? Response.json(agents) : new Response(null, { status: 503 })
       return Response.json({ flows: [flow] })
     }),
   )
@@ -72,6 +76,17 @@ describe('DeviceFlowPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Kalibrasi dengan Claude' }))
     expect(copied).toHaveBeenCalledWith(expect.stringMatching(/Shopee di HP "HP Rina" \(device hp-a, kind read_metrics\).*livou_start_phone_flow/))
     expect(await screen.findByText('Menunggu Claude')).toBeTruthy()
+  })
+
+  it('asks to connect Claude first, and offers calibration as soon as that is done', async () => {
+    agents = { mcpUrl: 'https://example.test/mcp', grants: [] }
+    await show({})
+    fireEvent.click(await screen.findByRole('button', { name: 'Hubungkan Claude' }))
+    expect(copied).not.toHaveBeenCalled()
+    const dialog = await screen.findByRole('dialog')
+    agents = { ...agents, grants: [{ id: 'g1', scope: 'devices:control', clientName: 'Claude', deviceNames: ['HP Rina'] }] }
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    expect(await screen.findByRole('button', { name: 'Kalibrasi dengan Claude' })).toBeTruthy()
   })
 
   it('shows each step with its state while Claude is learning', async () => {

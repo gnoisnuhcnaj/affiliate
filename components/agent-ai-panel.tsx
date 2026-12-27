@@ -1,13 +1,15 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
-import { Check, Copy, Sparkles } from 'lucide-react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { Check, ChevronRight, Copy, Database, SlidersHorizontal, Smartphone, Sparkles } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   Tabs as MotionTabs,
   TabsList as MotionTabsList,
   TabsTrigger as MotionTabsTrigger,
 } from '@/components/motion/tabs'
+import { ConnectClaudeGuide } from '@/components/connect-claude-guide'
+import { IconTile } from '@/components/reui/icon-tile'
 import { NewActionButton } from '@/components/new-action-button'
 import {
   AlertDialog,
@@ -20,6 +22,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import {
   Dialog,
   DialogContent,
@@ -311,14 +314,14 @@ export function AgentAiPanel() {
         body: JSON.stringify({ action: 'revoke', delegationId }),
       })
       if (!res.ok) {
-        toast.error('Gagal mencabut sesi OAuth Agent.')
+        toast.error('Akses Agent belum dicabut. Coba lagi.')
         return false
       }
       setOauthGrants((curr) => curr.filter((g) => g.id !== delegationId))
       toast.success('Akses sesi Agent dicabut.')
       return true
     } catch {
-      toast.error('Gagal mencabut sesi OAuth Agent.')
+      toast.error('Akses Agent belum dicabut. Coba lagi.')
       return false
     } finally {
       setMutating(false)
@@ -354,9 +357,12 @@ export function AgentAiPanel() {
           <Skeleton className="h-48 w-full rounded-xl" />
         </div>
       ) : unifiedItems.length === 0 ? (
-        <div className="flex items-center justify-center gap-2 rounded-xl border border-dashed bg-card/50 py-10 text-xs leading-4 text-muted-foreground">
-          <Sparkles className="size-4" aria-hidden="true" />
-          <span>Belum ada Agent AI yang terhubung.</span>
+        <div className="flex flex-col items-center gap-1 rounded-xl border border-dashed bg-card/50 px-6 py-10 text-center">
+          <Sparkles className="mb-1 size-5 text-muted-foreground" aria-hidden="true" />
+          <span className="text-sm leading-5 font-medium">Belum ada Agent AI yang terhubung</span>
+          <span className="text-xs leading-4 text-muted-foreground">
+            Hubungkan Claude supaya bisa mempelajari cara posting di HP Anda.
+          </span>
         </div>
       ) : (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,420px),1fr))] gap-4">
@@ -403,7 +409,7 @@ export function AgentAiPanel() {
                 titleLabel={grant.clientName}
                 syncLabel="Synced"
                 stagger={idx}
-                webSummary={{ label: 'OAuth Perangkat', tone: 'muted' }}
+                webSummary={{ label: 'Tidak diberi akses', tone: 'muted' }}
                 devSummary={{ label: `${devAction} · ${devScope}`, tone: devTone }}
                 durationLabel={formatOAuthDurationLabel(grant.expiresAt)}
                 onSelect={() => setSelectedItemKey(`oauth:${grant.id}`)}
@@ -458,6 +464,7 @@ export function AgentAiPanel() {
         nativeMcpUrl={nativeMcpUrl}
         busy={mutating}
         onCreate={createProfile}
+        onPhoneConnected={() => void load()}
       />
     </div>
   )
@@ -1022,7 +1029,7 @@ function OauthGrantSheetBody({
       <SheetHeader className="-mx-5 -mb-3 flex-row items-center justify-start gap-3">
         <div className="sr-only">
           <SheetTitle>{grant.clientName}</SheetTitle>
-          <SheetDescription>Ringkasan izin sesi OAuth Agent AI.</SheetDescription>
+          <SheetDescription>Ringkasan izin Agent AI di HP.</SheetDescription>
         </div>
         <AgentBrandTile clientKind={clientKind} size="default" />
         <div className="flex min-w-0 flex-col gap-0">
@@ -1036,13 +1043,13 @@ function OauthGrantSheetBody({
             />
             <ConnectedSyncText syncLabel="Synced" align="start" />
           </div>
-          <p className="text-sm leading-5 text-muted-foreground">Agent AI · Sesi OAuth</p>
+          <p className="text-sm leading-5 text-muted-foreground">Agent AI · Akses HP</p>
         </div>
       </SheetHeader>
 
       <section className="flex flex-col gap-3">
         <h4 className="px-4 text-sm leading-5 font-medium text-muted-foreground">
-          Ringkasan Izin Sesi OAuth
+          Izin yang diberikan
         </h4>
         <div className="divide-y overflow-hidden rounded-[1.625rem] border bg-card dark:bg-muted/70 text-sm leading-5">
           <div className="flex items-center justify-between gap-4 px-4 py-3">
@@ -1083,7 +1090,8 @@ function OauthGrantSheetBody({
           <AlertDialogHeader>
             <AlertDialogTitle>Cabut akses {grant.clientName}?</AlertDialogTitle>
             <AlertDialogDescription>
-              Sesi OAuth perangkat untuk {grant.clientName} akan langsung dihentikan dari server.
+              {grant.clientName} langsung tidak bisa melihat atau menggerakkan HP lagi. Anda bisa menghubungkannya kembali
+              kapan saja.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1105,6 +1113,36 @@ function OauthGrantSheetBody({
   )
 }
 
+function PurposeButton({
+  icon,
+  title,
+  hint,
+  onClick,
+}: {
+  icon: ReactNode
+  title: string
+  hint: string
+  onClick: () => void
+}) {
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      className="h-auto w-full justify-start gap-4 rounded-[1.625rem] px-4 py-4 text-left whitespace-normal"
+      onClick={onClick}
+    >
+      <IconTile aria-hidden="true" size="sm" variant="soft">
+        {icon}
+      </IconTile>
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="text-sm leading-5 font-medium">{title}</span>
+        <span className="text-xs leading-4 font-normal text-muted-foreground">{hint}</span>
+      </span>
+      <ChevronRight className="text-muted-foreground" aria-hidden="true" />
+    </Button>
+  )
+}
+
 function ConnectAgentDialog({
   open,
   onOpenChange,
@@ -1112,6 +1150,7 @@ function ConnectAgentDialog({
   nativeMcpUrl,
   busy,
   onCreate,
+  onPhoneConnected,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -1124,14 +1163,17 @@ function ConnectAgentDialog({
     permissions: AgentPermissionSet
     durationValue: AgentDurationValue
   }) => Promise<{ profile: AgentAiProfileView; connectionUrl: string } | null>
+  onPhoneConnected: () => void
 }) {
-  const [clientKind, setClientKind] = useState<AgentClientKind>('antigravity')
+  const [clientKind, setClientKind] = useState<AgentClientKind>('claude')
   const [label, setLabel] = useState('')
   const [permissions, setPermissions] = useState<AgentPermissionSet>(() =>
     createDefaultAgentPermissions(),
   )
   const [duration, setDuration] = useState<AgentDurationValue>('30d')
   const [attempted, setAttempted] = useState(false)
+  const [purpose, setPurpose] = useState<'phone' | 'website' | null>(null)
+  const [permissionsOpen, setPermissionsOpen] = useState(false)
   const [createdResult, setCreatedResult] = useState<{
     profile: AgentAiProfileView
     connectionUrl: string
@@ -1141,6 +1183,8 @@ function ConnectAgentDialog({
     if (!nextOpen && !busy) {
       setAttempted(false)
       setCreatedResult(null)
+      setPurpose(null)
+      setPermissionsOpen(false)
     }
     if (!busy) onOpenChange(nextOpen)
   }
@@ -1159,7 +1203,10 @@ function ConnectAgentDialog({
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setAttempted(true)
-    if (noPermissionChosen || noSelectedPhone) return
+    if (noPermissionChosen || noSelectedPhone) {
+      setPermissionsOpen(true)
+      return
+    }
 
     const created = await onCreate({
       clientKind,
@@ -1174,24 +1221,63 @@ function ConnectAgentDialog({
     setCreatedResult(created)
   }
 
+  // Without phone control there is only one thing to connect, so there is nothing to choose.
+  const step = nativeMcpUrl ? purpose : 'website'
+
   return (
     <Dialog open={open} onOpenChange={handleDialogOpenChange}>
       <DialogContent className="sm:max-w-xl">
-        {createdResult ? (
+        {step === null ? (
+          <>
+            <DialogHeader>
+              <DialogTitle>Hubungkan Agent AI</DialogTitle>
+              <DialogDescription>Agent-nya akan dipakai untuk apa?</DialogDescription>
+            </DialogHeader>
+            <div className="flex min-w-0 flex-col gap-3">
+              <PurposeButton
+                icon={<Smartphone />}
+                title="Menggerakkan HP"
+                hint="Mempelajari cara posting di HP dan memperbaikinya kalau tampilan aplikasi berubah."
+                onClick={() => setPurpose('phone')}
+              />
+              <PurposeButton
+                icon={<Database />}
+                title="Membaca data website"
+                hint="Konten, produk, dan hasil unggahan. Bisa juga diizinkan mengisi."
+                onClick={() => setPurpose('website')}
+              />
+            </div>
+          </>
+        ) : step === 'phone' ? (
+          <>
+            <DialogHeader>
+              <DialogTitle>Hubungkan Claude</DialogTitle>
+              <DialogDescription>
+                Setelah terhubung, Claude bisa mempelajari cara posting di HP Anda.
+              </DialogDescription>
+            </DialogHeader>
+            <ConnectClaudeGuide
+              onFinish={() => {
+                handleDialogOpenChange(false)
+                onPhoneConnected()
+              }}
+            />
+          </>
+        ) : createdResult ? (
           <div className="flex min-w-0 flex-col gap-5">
             <DialogHeader>
               <DialogTitle>
-                Koneksi {createdResult.profile.clientName} Siap Dipakai
+                {createdResult.profile.clientName} siap dihubungkan
               </DialogTitle>
               <DialogDescription>
-                Salin alamat/perintah di bawah sekarang — URL koneksi ini hanya ditampilkan satu
-                kali di dialog ini demi keamanan.
+                Salin sekarang, karena hanya ditampilkan sekali. Siapa pun yang memegangnya bisa membuka data
+                yang Anda izinkan, jadi jangan dibagikan.
               </DialogDescription>
             </DialogHeader>
 
             <div className="flex flex-col gap-2 rounded-[1.625rem] border border-success/30 bg-success/5 p-4">
               <span className="text-xs leading-4 font-semibold text-foreground">
-                Ringkasan Hak Akses Aktif
+                Yang diizinkan
               </span>
               <div className="flex flex-wrap items-center gap-2 text-xs leading-4 text-muted-foreground">
                 <span className="font-medium text-foreground">
@@ -1214,8 +1300,8 @@ function ConnectAgentDialog({
             <div className="flex flex-col gap-2">
               <span className="text-xs leading-4 font-medium text-foreground">
                 {createdResult.profile.clientKind === 'antigravity'
-                  ? 'URL Server MCP Data Website (Antigravity)'
-                  : `Perintah Terminal (${createdResult.profile.clientName})`}
+                  ? 'Tempel sebagai alamat server MCP di Antigravity'
+                  : `Jalankan di terminal, lalu buka ${createdResult.profile.clientName}`}
               </span>
               <div className="flex items-center gap-2">
                 <Input
@@ -1248,34 +1334,6 @@ function ConnectAgentDialog({
               </div>
             </div>
 
-            {nativeMcpUrl &&
-              (createdResult.profile.permissions.devices.controlScreen ||
-                createdResult.profile.permissions.devices.autoCalibrate) && (
-                <div className="flex flex-col gap-2 border-t border-border/60 pt-3">
-                  <span className="text-xs leading-4 font-medium text-foreground">
-                    URL Remote MCP Layar Mobile Phone (OAuth)
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <Input
-                      readOnly
-                      aria-label="Alamat Remote MCP Mobile Phone"
-                      value={nativeMcpUrl}
-                      className="min-w-0 flex-1 font-mono text-xs"
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="shrink-0"
-                      onClick={() => copyWithToast(nativeMcpUrl, 'URL Remote MCP Mobile Phone')}
-                    >
-                      <Copy aria-hidden="true" />
-                      Salin
-                    </Button>
-                  </div>
-                </div>
-              )}
-
             <DialogFooter>
               <Button type="button" onClick={() => handleDialogOpenChange(false)}>
                 Selesai
@@ -1286,11 +1344,10 @@ function ConnectAgentDialog({
           <form noValidate onSubmit={(e) => void handleSubmit(e)} className="flex min-w-0 flex-col gap-5">
             <DialogHeader>
               <DialogTitle>
-                Hubungkan Agent AI
+                Hubungkan ke data website
               </DialogTitle>
               <DialogDescription>
-                Pilih modul website, izin perangkat, dan masa berlaku sebelum membuat URL koneksi
-                Agent.
+                Pengaturan awalnya hanya membaca, jadi aman langsung dipakai.
               </DialogDescription>
             </DialogHeader>
 
@@ -1325,13 +1382,32 @@ function ConnectAgentDialog({
               </Field>
             </FieldGroup>
 
-            <AgentPermissionsEditor
-              permissions={permissions}
-              durationValue={duration}
-              availablePhones={availablePhones}
-              onPermissionsChange={setPermissions}
-              onDurationChange={setDuration}
-            />
+            <Collapsible open={permissionsOpen} onOpenChange={setPermissionsOpen} className="flex flex-col gap-5">
+              <div className="flex items-center justify-between gap-4 rounded-[1.625rem] border bg-card px-4 py-3 dark:bg-muted/70">
+                <div className="flex min-w-0 flex-1 flex-col gap-0">
+                  <span className="text-sm leading-5 font-medium">Izin</span>
+                  <span className="text-xs leading-4 text-muted-foreground">
+                    {summarizeWebsitePermissions(permissions).label} ·{' '}
+                    {AGENT_DURATION_OPTIONS.find((option) => option.value === duration)?.label}
+                  </span>
+                </div>
+                <CollapsibleTrigger asChild>
+                  <Button type="button" variant="outline" size="sm" className="shrink-0">
+                    <SlidersHorizontal aria-hidden="true" />
+                    {permissionsOpen ? 'Tutup' : 'Atur izin'}
+                  </Button>
+                </CollapsibleTrigger>
+              </div>
+              <CollapsibleContent>
+                <AgentPermissionsEditor
+                  permissions={permissions}
+                  durationValue={duration}
+                  availablePhones={availablePhones}
+                  onPermissionsChange={setPermissions}
+                  onDurationChange={setDuration}
+                />
+              </CollapsibleContent>
+            </Collapsible>
 
             {attempted && noPermissionChosen && (
               <FieldError>
@@ -1353,7 +1429,7 @@ function ConnectAgentDialog({
               </Button>
               <Button type="submit" disabled={busy}>
                 <Check aria-hidden="true" />
-                {busy ? 'Membuat…' : 'Buat & Salin Koneksi Agent'}
+                {busy ? 'Membuat…' : 'Buat dan salin'}
               </Button>
             </DialogFooter>
           </form>
