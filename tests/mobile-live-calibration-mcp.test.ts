@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { eq, sql } from 'drizzle-orm'
+import { eq, isNotNull, sql } from 'drizzle-orm'
 import { createHash } from 'node:crypto'
 import { encryptSecret } from '@/lib/crypto'
 import { createTestDb } from './helpers/test-db'
@@ -42,6 +42,7 @@ import {
   iamPrincipalMappings,
   mobileDeviceExecutionLogs,
   mobileFlowRuns,
+  nativeMcpClientSessions,
   nativeMobileSessions,
   products,
   teamMembers,
@@ -51,6 +52,7 @@ import {
   workspaceMembers,
   workspaces,
 } from '@/db/schema'
+import { MAX_CLIENT_SESSIONS } from '@/lib/agent-mcp/native-client-sessions'
 import { setWebsiteAccess } from '@/lib/agent-website-access'
 import type { DbConnection } from '@/db'
 import {
@@ -501,6 +503,21 @@ describe('end-to-end live calibration via /api/agent-mcp/native & connector poll
         fetch: (url, init) => native(new Request(url, init)),
       })
       await client.connect(transport)
+
+      // Chats that never said goodbye must not keep a new one out; the oldest makes room.
+      const [mine] = await db.select().from(nativeMcpClientSessions)
+      await db.insert(nativeMcpClientSessions).values(Array.from({ length: MAX_CLIENT_SESSIONS - 1 }, (_, index) => ({
+        ...mine, id: `lama-${index}`, handleHash: createHash('sha256').update(`lama-${index}`).digest('hex'),
+        createdAt: new Date(now - (index + 1) * 60_000).toISOString(),
+      })))
+      const another = new Client({ name: 'chat-baru', version: '1.0.0' })
+      await another.connect(new StreamableHTTPClientTransport(new URL(`${origin}/api/agent-mcp/native`), {
+        requestInit: { headers: { Authorization: `Bearer ${tokens.accessToken}` } },
+        fetch: (url, init) => native(new Request(url, init)),
+      }))
+      await another.close()
+      const dropped = await db.select({ id: nativeMcpClientSessions.id }).from(nativeMcpClientSessions).where(isNotNull(nativeMcpClientSessions.revokedAt))
+      expect(dropped).toEqual([{ id: `lama-${MAX_CLIENT_SESSIONS - 2}` }])
 
       // 1. Instructions & tools/list expose calibration capabilities automatically.
       expect(client.getInstructions()).toContain('livou_update_mobile_calibration')

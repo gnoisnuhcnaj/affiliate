@@ -1,6 +1,6 @@
 import 'server-only'
 import { createHash, randomBytes } from 'node:crypto'
-import { and, eq, sql, isNull, gt } from 'drizzle-orm'
+import { and, desc, eq, sql, isNull, gt, inArray } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
 import { nativeMcpClientSessions, nativeMobileSessions, agentDelegations, workspaceBridges, workspaceDevices, agentDelegationDevices } from '@/db/schema'
@@ -11,6 +11,11 @@ import { withWorkspaceTransaction } from '@/lib/workspaces/transaction'
 import { nativeSessionSchema, assertNativeSession, type NativeMobileSession } from '@/connector/protocol/native-mobile-session'
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
+/**
+ * Clients rarely say goodbye: every new chat opens a session that lives as long as the grant. The
+ * oldest makes room for a new one; refusing would lock the agent out until its grant runs out.
+ */
+export const MAX_CLIENT_SESSIONS = 32
 const pattern = /^nmcp_[A-Za-z0-9_-]{43}$/
 
 export class NativeAuthError extends Error {
@@ -116,8 +121,11 @@ export function createNativeClientSessionStore(db: DbConnection, origin: string)
         const [grant] = await tx.select({ expiresAt: agentDelegations.expiresAt }).from(agentDelegations).where(and(eq(agentDelegations.workspaceId, context.workspaceId), eq(agentDelegations.id, delegationId)))
         if (!grant || !Number.isFinite(Date.parse(grant.expiresAt)) || Date.parse(grant.expiresAt) <= now) throw new NativeAuthError('Native delegation unavailable')
         // Existing delegation lock serializes per-user session allocation across app instances.
-        const [budget] = await tx.select({ count: sql<number>`count(*)::int` }).from(nativeMcpClientSessions).where(and(eq(nativeMcpClientSessions.workspaceId, context.workspaceId), eq(nativeMcpClientSessions.delegationId, delegationId), isNull(nativeMcpClientSessions.revokedAt), gt(nativeMcpClientSessions.expiresAt, new Date(now).toISOString())))
-        if (budget.count >= 8) throw new NativeConnectorUnavailableError('Native client session budget exceeded')
+        const open = await tx.select({ id: nativeMcpClientSessions.id }).from(nativeMcpClientSessions)
+          .where(and(eq(nativeMcpClientSessions.workspaceId, context.workspaceId), eq(nativeMcpClientSessions.delegationId, delegationId), isNull(nativeMcpClientSessions.revokedAt), gt(nativeMcpClientSessions.expiresAt, new Date(now).toISOString())))
+          .orderBy(desc(nativeMcpClientSessions.createdAt))
+        const surplus = open.slice(MAX_CLIENT_SESSIONS - 1).map(row => row.id)
+        if (surplus.length) await tx.update(nativeMcpClientSessions).set({ revokedAt: new Date(now).toISOString() }).where(and(eq(nativeMcpClientSessions.workspaceId, context.workspaceId), inArray(nativeMcpClientSessions.id, surplus)))
         const handle = `nmcp_${randomBytes(32).toString('base64url')}`
         const expiresAt = grant.expiresAt
         const [record] = await tx.insert(nativeMcpClientSessions).values({ id: nanoid(), workspaceId: context.workspaceId, connectorSessionId: supplied.sessionId, delegationId, identityId: context.principal.identityId, accessTokenHash: hash(token), handleHash: hash(handle), expiresAt }).returning()
