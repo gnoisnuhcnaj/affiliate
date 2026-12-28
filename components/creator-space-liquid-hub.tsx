@@ -24,6 +24,7 @@ import {
   PencilIcon,
   PlusIcon,
 } from 'lucide-react'
+import { JENIS_LABELS } from '@/lib/photos'
 import { cn } from '@/lib/utils'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useSidebar } from '@/components/ui/sidebar'
@@ -58,7 +59,12 @@ import {
   type CreatorSpaceSubmissionDetail,
 } from './creator-space-liquid-discussion'
 
-type SortField = 'code' | 'creator' | 'brand' | 'submitted' | 'completed'
+/** Follows from the submitted media, so nobody has to fill it in. Old folder links carry no media list. */
+function submissionFormatLabel(row: CreatorSpaceSubmissionView): string {
+  return row.mediaFormat ? JENIS_LABELS[row.mediaFormat] : '—'
+}
+
+type SortField = 'code' | 'format' | 'creator' | 'brand' | 'submitted' | 'completed'
 
 function renderBodyPortal(node: ReactNode) {
   if (typeof document === 'undefined') return node
@@ -216,6 +222,7 @@ const MobileSubmissionCard = memo(function MobileSubmissionCard({
             </div>
             <p className="mt-0.5 truncate text-[12px] font-medium text-zinc-500">
               {mode === 'staff' ? `${row.creatorName} · ` : ''}
+              {row.mediaFormat ? `${submissionFormatLabel(row)} · ` : ''}
               {row.brand} · {formatIdDate(row.createdAt, false)}
             </p>
           </div>
@@ -279,6 +286,12 @@ const MobileSubmissionCard = memo(function MobileSubmissionCard({
                     </dd>
                   </div>
                 )}
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="shrink-0 text-zinc-400">Format</dt>
+                  <dd className="shrink-0 font-semibold text-zinc-800">
+                    {submissionFormatLabel(row)}
+                  </dd>
+                </div>
                 <div className="flex items-center justify-between gap-2">
                   <dt className="shrink-0 text-zinc-400">Brand</dt>
                   <dd
@@ -650,6 +663,12 @@ export function CreatorSpaceLiquidHub({
         cmp = a.submissionCode.localeCompare(b.submissionCode, 'id', {
           numeric: true,
         })
+      } else if (sortField === 'format') {
+        cmp =
+          submissionFormatLabel(a).localeCompare(submissionFormatLabel(b), 'id') ||
+          a.submissionCode.localeCompare(b.submissionCode, 'id', {
+            numeric: true,
+          })
       } else if (sortField === 'creator') {
         cmp =
           a.creatorName.localeCompare(b.creatorName, 'id') ||
@@ -1557,11 +1576,11 @@ export function CreatorSpaceLiquidHub({
               ) : (
                 (() => {
                   const wrapperMinWClass =
-                    mode === 'staff' ? 'min-w-[998px]' : 'min-w-[758px]'
+                    mode === 'staff' ? 'min-w-[1104px]' : 'min-w-[864px]'
                   const gridColsClass =
                     mode === 'staff'
-                      ? 'grid-cols-[92px_minmax(102px,1.05fr)_minmax(124px,1.35fr)_minmax(98px,1.05fr)_minmax(96px,0.95fr)_minmax(96px,0.95fr)_108px_112px_28px]'
-                      : 'grid-cols-[92px_minmax(106px,1.1fr)_minmax(110px,1.15fr)_minmax(100px,1fr)_minmax(100px,1fr)_108px_28px]'
+                      ? 'grid-cols-[92px_minmax(102px,1.05fr)_92px_minmax(124px,1.35fr)_minmax(98px,1.05fr)_minmax(96px,0.95fr)_minmax(96px,0.95fr)_108px_112px_28px]'
+                      : 'grid-cols-[92px_minmax(106px,1.1fr)_92px_minmax(110px,1.15fr)_minmax(100px,1fr)_minmax(100px,1fr)_108px_28px]'
 
                   const renderSortHeader = (label: string, field: SortField) => {
                     const active = sortField === field
@@ -1605,6 +1624,7 @@ export function CreatorSpaceLiquidHub({
                           Status
                         </span>
                         {renderSortHeader('Kode Konten', 'code')}
+                        {renderSortHeader('Format', 'format')}
                         {mode === 'staff' &&
                           renderSortHeader('Creator', 'creator')}
                         {renderSortHeader('Brand', 'brand')}
@@ -1711,7 +1731,12 @@ export function CreatorSpaceLiquidHub({
                               {row.submissionCode}
                             </span>
 
-                            {/* COL 3: Creator (Staff only) */}
+                            {/* COL 3: Format */}
+                            <span className="relative z-10 min-w-0 truncate text-[12.5px] font-medium text-zinc-700">
+                              {submissionFormatLabel(row)}
+                            </span>
+
+                            {/* COL 4: Creator (Staff only) */}
                             {mode === 'staff' && (
                               <span
                                 title={row.creatorName}
@@ -1721,7 +1746,7 @@ export function CreatorSpaceLiquidHub({
                               </span>
                             )}
 
-                            {/* COL 4: Brand */}
+                            {/* COL 5: Brand */}
                             <span
                               title={row.brand}
                               className="relative z-10 min-w-0 truncate text-[13px] font-semibold text-zinc-800"
@@ -1729,7 +1754,7 @@ export function CreatorSpaceLiquidHub({
                               {row.brand}
                             </span>
 
-                            {/* COL 5: Tanggal Submit */}
+                            {/* COL 6: Tanggal Submit */}
                             <span
                               title={submittedLabel}
                               className="relative z-10 min-w-0 truncate text-[12.5px] font-medium text-zinc-600"
@@ -1737,7 +1762,7 @@ export function CreatorSpaceLiquidHub({
                               {submittedLabel}
                             </span>
 
-                            {/* COL 6: Tanggal Selesai */}
+                            {/* COL 7: Tanggal Selesai */}
                             <span
                               title={
                                 row.completedOn ? completedLabel : undefined
@@ -1747,7 +1772,7 @@ export function CreatorSpaceLiquidHub({
                               {completedLabel}
                             </span>
 
-                            {/* COL 7: Payment */}
+                            {/* COL 8: Payment */}
                             <div className="relative z-10 flex min-w-0 items-center">
                               {paymentTag === 'Ready To Pay' &&
                               mode === 'staff' &&
@@ -1782,7 +1807,7 @@ export function CreatorSpaceLiquidHub({
                               )}
                             </div>
 
-                            {/* COL 8: Sync To Library (Staff only) */}
+                            {/* COL 9: Sync To Library (Staff only) */}
                             {mode === 'staff' && (
                               <div className="relative z-10 flex min-w-0 items-center">
                                 {row.linkedContentId ? (
@@ -1814,7 +1839,7 @@ export function CreatorSpaceLiquidHub({
                               </div>
                             )}
 
-                            {/* COL 9: Three-Dots (`⋮`) Actions Menu Trigger (`Edit` / `Riwayat`) */}
+                            {/* COL 10: Three-Dots (`⋮`) Actions Menu Trigger (`Edit` / `Riwayat`) */}
                             <div className="relative z-10 flex items-center justify-end">
                               <button
                                 type="button"
