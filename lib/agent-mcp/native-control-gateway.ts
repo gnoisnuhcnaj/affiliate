@@ -39,7 +39,7 @@ async function refreshPhones(appDb: DbConnection, workspaceId: string) {
 export async function handleNativeControlGateway(
   request: Request,
   runtime: NativeControlRuntime,
-  options?: { appDb?: DbConnection },
+  options?: { appDb?: DbConnection; phonePatienceMs?: number },
 ): Promise<Response> {
   const { binding, user } = runtime
   if (options?.appDb) await refreshPhones(options.appDb, binding.workspaceId)
@@ -56,6 +56,7 @@ export async function handleNativeControlGateway(
     : undefined
   const response = await handleNativeLifecycle(request, {
     origin: binding.origin,
+    phonePatienceMs: options?.phonePatienceMs,
     store,
     selectConnector: async (token: string): Promise<NativeMobileSession> => {
       let context: Awaited<ReturnType<typeof resolveAgentCredential>>
@@ -131,6 +132,7 @@ export async function handleNativeControlGateway(
         timeoutMs: 120_000,
         pollMs: 500,
         reviewOperations: false,
+        phonePatienceMs: options?.phonePatienceMs,
         ...(localTools ? { localTools } : {}),
         ...(guard ? { guard } : {}),
       })

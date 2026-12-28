@@ -820,8 +820,8 @@ export async function saveCalibratedFlow(
 
 /** What an agent changes after a try stopped: only the steps that differ, never the whole list. */
 export interface FlowFix {
-  /** Same id replaces that step; a new id goes right before the step that failed. */
-  steps: readonly MobileFlowStep[]
+  /** Same id replaces that step. A new id goes after the step it names, else before the one that failed. */
+  steps: readonly (MobileFlowStep & { after?: string })[]
   remove: readonly string[]
 }
 
@@ -831,12 +831,21 @@ export function applyFlowFix(
   failedStepId: string | null,
 ): MobileFlowStep[] {
   const known = new Set(steps.map((step) => step.id))
-  const changed = new Map(fix.steps.map((step) => [step.id, step]))
-  const added = fix.steps.filter((step) => !known.has(step.id))
+  const clean = (step: MobileFlowStep & { after?: string }): MobileFlowStep => {
+    const copy = { ...step }
+    delete copy.after
+    return copy
+  }
+  const changed = new Map(fix.steps.map((step) => [step.id, clean(step)]))
+  const fresh = fix.steps.filter((step) => !known.has(step.id))
+  const lost = fresh.find((step) => step.after !== undefined && !known.has(step.after))
+  if (lost) throw new WorkspaceInputError(`Langkah "${lost.after}" tidak ada, jadi "${lost.id}" tidak bisa ditaruh setelahnya`)
+  const added = fresh.filter((step) => step.after === undefined).map(clean)
+  const addedAfter = (id: string) => fresh.filter((step) => step.after === id).map(clean)
   const at = steps.findIndex((step) => step.id === failedStepId)
   if (added.length > 0 && at < 0) throw new WorkspaceInputError('Langkah baru hanya bisa ditambahkan setelah ada langkah yang gagal')
   return steps
-    .flatMap((step, index) => [...(index === at ? added : []), changed.get(step.id) ?? step])
+    .flatMap((step, index) => [...(index === at ? added : []), changed.get(step.id) ?? step, ...addedAfter(step.id)])
     .filter((step) => !fix.remove.includes(step.id))
 }
 
@@ -959,8 +968,29 @@ export async function getFlowRun(db: DbConnection, workspaceId: string, runId: s
   if (!row) throw new WorkspaceNotFoundError('Uji tidak ditemukan')
   const view = toRunView(row.run, null, now)
   const failed = view.steps.find((step) => step.status === 'failed')
+  const recent = failed
+    ? await db
+        .select({ steps: mobileFlowRuns.steps })
+        .from(mobileFlowRuns)
+        .where(
+          and(
+            eq(mobileFlowRuns.workspaceId, workspaceId),
+            eq(mobileFlowRuns.deviceId, row.run.deviceId),
+            eq(mobileFlowRuns.platform, row.run.platform),
+            eq(mobileFlowRuns.kind, row.run.kind),
+            eq(mobileFlowRuns.mode, 'test'),
+            inArray(mobileFlowRuns.status, ['passed', 'failed']),
+            lte(mobileFlowRuns.createdAt, row.run.createdAt),
+          ),
+        )
+        .orderBy(desc(mobileFlowRuns.createdAt))
+        .limit(10)
+    : []
+  const other = recent.findIndex((run) => run.steps.find((step) => step.status === 'failed')?.id !== failed?.id)
   return {
     ...view,
+    /** How often in a row the phone stopped at this same step. */
+    sameStepFailures: other < 0 ? recent.length : other,
     failureScreen: row.run.failureScreen,
     failedStep: failed ? { message: failed.message ?? null, step: row.steps?.find((step) => step.id === failed.id) ?? null } : null,
   }

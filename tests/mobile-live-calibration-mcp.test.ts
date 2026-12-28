@@ -715,6 +715,10 @@ describe('end-to-end live calibration via /api/agent-mcp/native & connector poll
         screen: expect.stringContaining('Lanjut ya'),
         next: expect.stringContaining('Repair only failedStep'),
       })
+      // The same step again: time to look at the phone instead of guessing.
+      const [failedRun] = await db.select().from(mobileFlowRuns).where(eq(mobileFlowRuns.id, runId))
+      await db.insert(mobileFlowRuns).values({ ...failedRun, id: 'gagal-lagi', createdAt: new Date(Date.parse(failedRun.createdAt) + 1).toISOString() })
+      expect(await call('livou_get_phone_try', { runId: 'gagal-lagi' })).toMatchObject({ next: expect.stringContaining('stopped 2 times in a row') })
 
       const fixed = { id: 'lanjut-galeri', title: 'Lanjut dari galeri', action: { do: 'tap', target: ['com.ss.android.ugc.trill:id/zz9', 'exact:Lanjut ya'] } }
       expect(await call('livou_try_phone_flow', { ...target, fix: [fixed] })).toMatchObject({ ok: true, version: 2, basedOn: 'this_phone' })

@@ -1218,7 +1218,7 @@ function MobilePhoneCard({
               />
               {online ? (
                 <ConnectedSyncText
-                  syncLabel={syncLabel}
+                  syncLabel={formatRelativeSyncedLabel(device.lastSeenAt)}
                   isSyncing={isSyncing && online}
                   align="start"
                 />

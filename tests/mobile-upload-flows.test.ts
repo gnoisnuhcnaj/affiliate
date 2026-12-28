@@ -415,6 +415,11 @@ describe('a phone nobody calibrated before', () => {
     const steps = [tap('a', '1'), tap('b', '2'), tap('c', '3')]
     expect(applyFlowFix(steps, { steps: [tap('popup', 'x'), tap('c', '9')], remove: ['a'] }, 'c').map((step) => step.id)).toEqual(['b', 'popup', 'c'])
     expect(() => applyFlowFix(steps, { steps: [tap('popup', 'x')], remove: [] }, null)).toThrow(/setelah ada langkah yang gagal/)
+    // Everything known can go into one try, wherever it belongs.
+    const fixed = applyFlowFix(steps, { steps: [{ ...tap('jauh', 'y'), after: 'a' }, tap('popup', 'x')], remove: [] }, 'c')
+    expect(fixed.map((step) => step.id)).toEqual(['a', 'jauh', 'b', 'popup', 'c'])
+    expect(fixed[1]).toEqual(tap('jauh', 'y'))
+    expect(() => applyFlowFix(steps, { steps: [{ ...tap('jauh', 'y'), after: 'z' }], remove: [] }, 'c')).toThrow(/"z" tidak ada/)
   })
 })
 

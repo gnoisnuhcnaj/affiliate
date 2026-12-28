@@ -1,7 +1,7 @@
 import 'server-only'
 import { InitializeRequestSchema, LATEST_PROTOCOL_VERSION, SUPPORTED_PROTOCOL_VERSIONS } from '@modelcontextprotocol/sdk/types.js'
 import type { NativeMobileSession } from '@/connector/protocol/native-mobile-session'
-import { NativeAuthError, type createNativeClientSessionStore } from './native-client-sessions'
+import { NativeAuthError, untilPhoneReturns, type createNativeClientSessionStore } from './native-client-sessions'
 import { readAuthJson } from '@/lib/auth/request-security'
 
 type SessionStore = ReturnType<typeof createNativeClientSessionStore>
@@ -35,6 +35,8 @@ export async function handleNativeLifecycle(request: Request, options: {
   /** Trusted server context only; never tool arguments or host-wide inventory. */
   initializationInstructions?(token: string, session: NativeMobileSession): Promise<string>
   dispatch(request: Request, verified: VerifiedNativeSession): Promise<Response>
+  /** How long to wait for a phone that is out of sight. */
+  phonePatienceMs?: number
 }): Promise<Response> {
   const headers = { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' }
   const reject = (status: number) => Response.json({ error: 'native_session_unavailable' }, { status, headers })
@@ -60,8 +62,10 @@ export async function handleNativeLifecycle(request: Request, options: {
     const accept = request.headers.get('accept') ?? ''
     if (!accept.includes('application/json') || !accept.includes('text/event-stream')) return reject(406)
     try {
-      const selected = await options.selectConnector(token)
-      const instructions = await options.initializationInstructions?.(token, selected)
+      const { selected, instructions } = await untilPhoneReturns(async () => {
+        const selected = await options.selectConnector(token)
+        return { selected, instructions: await options.initializationInstructions?.(token, selected) }
+      }, options.phonePatienceMs)
       if (instructions !== undefined && Buffer.byteLength(instructions) > 16_384) return reject(503)
       const issued = await options.store.issue(token, selected)
       const requested = init.data.params.protocolVersion
@@ -75,7 +79,7 @@ export async function handleNativeLifecycle(request: Request, options: {
   if (!handle) return reject(400)
   let verified: VerifiedNativeSession | null
   try {
-    verified = await options.store.resolve(token, handle)
+    verified = await untilPhoneReturns(() => options.store.resolve(token, handle), options.phonePatienceMs)
   } catch (error) {
     if (error instanceof NativeAuthError) return reject(401)
     return connectorUnavailable(await readJsonRpcId(request))

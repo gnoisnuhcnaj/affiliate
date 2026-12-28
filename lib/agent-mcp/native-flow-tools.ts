@@ -51,7 +51,7 @@ const reportSchema = z.strictObject({
 })
 const trySchema = z.strictObject({
   ...targetShape,
-  fix: z.array(mobileFlowStepSchema).max(MAX_FLOW_STEPS).optional(),
+  fix: z.array(mobileFlowStepSchema.extend({ after: mobileFlowStepSchema.shape.id.optional() })).max(MAX_FLOW_STEPS).optional(),
   remove: z.array(mobileFlowStepSchema.shape.id).max(MAX_FLOW_STEPS).optional(),
   note: z.string().trim().max(300).optional(),
 })
@@ -149,9 +149,15 @@ export const NATIVE_FLOW_TOOL_DEFINITIONS: readonly Tool[] = [
         fix: {
           type: 'array',
           maxItems: MAX_FLOW_STEPS,
-          items: STEP_PROPERTY,
+          items: {
+            ...STEP_PROPERTY,
+            properties: {
+              ...STEP_PROPERTY.properties,
+              after: { type: 'string', description: 'Only for a new step: id of the step it follows.' },
+            },
+          },
           description:
-            'Only the steps that change. The same id replaces a step. A new id is inserted right before the step that failed, for example to close a popup.',
+            'Only the steps that change. The same id replaces a step. A new id goes after the step named in after, or else right before the step that failed, for example to close a popup. Send every correction you already know at once.',
         },
         remove: { type: 'array', items: { type: 'string' }, description: 'Ids of steps this phone does not have.' },
         note: { type: 'string', maxLength: 300, description: 'Short Indonesian note on what changed.' },
@@ -277,6 +283,9 @@ function nextStep(run: FlowRunResult): string {
   if (run.status === 'stalled') return 'The office PC did not pick this up. Ask the user to check that the PC is on and the phone is connected, then try again.'
   if (!run.failedStep || !run.failureScreen) {
     return 'The steps are not to blame: the phone, the app or the account stopped this. Tell the user what message says. Try again without changes once that is solved.'
+  }
+  if (run.sameStepFailures >= 2) {
+    return `This step stopped ${run.sameStepFailures} times in a row, so stop guessing and look. Call livou_start_phone_flow, walk the known steps by hand up to the one before it, and read the screen right after that one. A page may be lying over the right screen: see what BACK reveals. Then send one fix. ${TARGET_RULE}`
   }
   return `Repair only failedStep. Find its control in screen, then call livou_try_phone_flow with that one step in fix, or with a new step that closes whatever is in the way. ${TARGET_RULE}`
 }

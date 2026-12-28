@@ -1,5 +1,6 @@
 import 'server-only'
 import { createHash, randomBytes } from 'node:crypto'
+import { setTimeout as wait } from 'node:timers/promises'
 import { and, desc, eq, sql, isNull, gt, inArray } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import type { DbConnection } from '@/db'
@@ -9,6 +10,25 @@ import { withAgentAccessToken } from '@/lib/agent-auth/access-tokens'
 import { AGENT_CONTROL_SCOPE } from '@/lib/agent-auth/contract'
 import { withWorkspaceTransaction } from '@/lib/workspaces/transaction'
 import { nativeSessionSchema, assertNativeSession, type NativeMobileSession } from '@/connector/protocol/native-mobile-session'
+
+/** The office PC reports its phones every ten seconds, so one missed report is over within this time. */
+const PHONE_RETURNS_WITHIN_MS = 15_000
+
+/**
+ * A phone is regularly out of sight for a moment, for example right after a test. Only for checks
+ * that send nothing to the phone: whatever is passed in here may run several times.
+ */
+export async function untilPhoneReturns<T>(check: () => Promise<T>, patienceMs = PHONE_RETURNS_WITHIN_MS): Promise<T> {
+  const deadline = Date.now() + patienceMs
+  for (;;) {
+    try {
+      return await check()
+    } catch (error) {
+      if (!(error instanceof NativeConnectorUnavailableError) || Date.now() >= deadline) throw error
+      await wait(Math.min(2_000, Math.max(deadline - Date.now(), 1)))
+    }
+  }
+}
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 /**

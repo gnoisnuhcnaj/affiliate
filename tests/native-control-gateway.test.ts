@@ -385,11 +385,11 @@ it('runs the real gateway composition directly without per-tap approval, returns
 
   // Connector offline returns 503 JSON-RPC error (NOT 401!).
   const initBody = { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: LATEST_PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: 'test', version: '1' } } }
-  const offlineInit = await native(new Request(`${origin}/api/agent-mcp/native`, {
+  const offlineInit = await handleNativeControlGateway(new Request(`${origin}/api/agent-mcp/native`, {
     method: 'POST',
     headers: { authorization: `Bearer ${tokens.accessToken}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
     body: JSON.stringify(initBody),
-  }))
+  }), runtime, { phonePatienceMs: 0 })
   expect(offlineInit.status).toBe(503)
   expect(await offlineInit.json()).toMatchObject({ jsonrpc: '2.0', id: 1, error: { code: -32000 } })
 
