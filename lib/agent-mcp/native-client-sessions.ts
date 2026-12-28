@@ -109,7 +109,8 @@ export function createNativeClientSessionStore(db: DbConnection, origin: string)
   }
   async function approvedBridge(tx: DbConnection, workspaceId: string, delegationId: string, bridgeId: string) {
     const devices = await tx.select({ bridgeId: workspaceDevices.bridgeId }).from(agentDelegationDevices).innerJoin(workspaceDevices, and(eq(workspaceDevices.workspaceId, agentDelegationDevices.workspaceId), eq(workspaceDevices.id, agentDelegationDevices.deviceId))).where(and(eq(agentDelegationDevices.workspaceId, workspaceId), eq(agentDelegationDevices.delegationId, delegationId)))
-    if (!devices.length || devices.some(device => device.bridgeId !== bridgeId)) throw new NativeConnectorUnavailableError('Connector not approved by delegation')
+    // Phones on other PCs may belong to the same grant; each command is checked against its own PC.
+    if (!devices.some(device => device.bridgeId === bridgeId)) throw new NativeConnectorUnavailableError('Connector not approved by delegation')
   }
   return {
     async issue(token: string, selected: NativeMobileSession, now = Date.now()) {

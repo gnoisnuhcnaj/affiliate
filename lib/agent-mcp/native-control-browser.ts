@@ -8,6 +8,7 @@ import { memberColumns, memberToView } from '@/lib/api-team'
 import { SESSION_COOKIE } from '@/lib/dashboard-auth'
 import { AGENT_NATIVE_PENDING_COOKIE } from '@/lib/agent-auth/pending'
 import { handleAgentBrowserRequest } from '@/lib/agent-auth/browser'
+import { listAllPhonesGrants, setAllPhonesGrant } from '@/lib/agent-all-phones'
 import { listWebsiteAccess, setWebsiteAccess } from '@/lib/agent-website-access'
 import { readAuthJson, sameOriginMutation } from '@/lib/auth/request-security'
 import { AGENT_CONTROL_SCOPE } from '@/lib/agent-auth/contract'
@@ -78,8 +79,11 @@ export async function handleNativeControlBrowserRequest(request: Request, runtim
   }
   // Website data was always the owner's to give; other people who manage phones give the phone only.
   const mayGiveWebsiteData = member.accountLevel === 'founder'
+  let allPhones = false
   if (request.method === 'POST') {
-    const change = websiteAccessSchema.safeParse(await readAuthJson(request.clone(), 8192).catch(() => null))
+    const body = await readAuthJson(request.clone(), 8192).catch(() => null)
+    allPhones = (body as { allPhones?: unknown } | null)?.allPhones === true
+    const change = websiteAccessSchema.safeParse(body)
     if (change.success) {
       if (!sameOriginMutation(request)) return Response.json({ error: 'Origin ditolak' }, { status: 403, headers })
       if (!mayGiveWebsiteData) return Response.json({ error: 'Hanya pemilik yang bisa mengatur data website' }, { status: 403, headers })
@@ -90,19 +94,22 @@ export async function handleNativeControlBrowserRequest(request: Request, runtim
   const response = await handleAgentBrowserRequest(request, runtime.user, sessionDb, cookie, runtime.binding.workspaceId, runtime.binding.origin, jar.get(AGENT_NATIVE_PENDING_COOKIE)?.value, AGENT_CONTROL_SCOPE, AGENT_CONTROL_SCOPE)
   if (request.method === 'GET' && response.ok) {
     const payload = await response.json() as { grants?: { id: string }[] } & Record<string, unknown>
-    const websiteAccess = await listWebsiteAccess(sessionDb)
+    const [websiteAccess, allPhonesGrants] = await Promise.all([listWebsiteAccess(sessionDb), listAllPhonesGrants(sessionDb)])
     return Response.json({
       ...payload,
-      ...(payload.grants && { grants: payload.grants.map(grant => ({ ...grant, websiteData: websiteAccess.has(grant.id) })) }),
+      ...(payload.grants && { grants: payload.grants.map(grant => ({ ...grant, websiteData: websiteAccess.has(grant.id), allPhones: allPhonesGrants.has(grant.id) })) }),
       mayGiveWebsiteData,
       mcpUrl: `${runtime.binding.origin}/api/agent-mcp/native`,
     }, { status: response.status, headers })
   }
-  if (request.method === 'POST' && response.ok && mayGiveWebsiteData) {
-    // One approval gives everything the page listed. If saving fails the phone still works, and the
-    // owner can switch the data on afterwards.
+  if (request.method === 'POST' && response.ok) {
+    // One approval gives everything the page listed. If saving fails the phones of today still work,
+    // and the owner can switch the data on afterwards.
     const { delegationId } = await response.clone().json() as { delegationId?: string }
-    if (delegationId) {
+    if (delegationId && allPhones) {
+      await setAllPhonesGrant(sessionDb, delegationId, true).catch(error => console.error('[agent-all-phones]', error))
+    }
+    if (delegationId && mayGiveWebsiteData) {
       await setWebsiteAccess(sessionDb, delegationId, true).catch(error => console.error('[agent-website-access]', error))
     }
   }

@@ -959,7 +959,9 @@ function PhoneAgentCard({
   onRevoke: () => Promise<boolean>
 }) {
   const [revokeOpen, setRevokeOpen] = useState(false)
-  const phones = grant.deviceNames.length > 0 ? grant.deviceNames.join(', ') : 'Tidak ada HP'
+  const phones = grant.allPhones
+    ? 'Semua HP, termasuk yang ditambahkan nanti'
+    : grant.deviceNames.length > 0 ? grant.deviceNames.join(', ') : 'Tidak ada HP'
   return (
     <Card className="min-w-0 gap-0 rounded-3xl py-0">
       <CardHeader className="flex flex-row items-center gap-4 px-5 pt-5 pb-4 sm:px-6 sm:pt-6">

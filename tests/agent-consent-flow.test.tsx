@@ -62,8 +62,8 @@ describe('AgentConsentFlow', () => {
     const { container } = render(<AgentConsentFlow endpoint={endpoint} authorization={authorization} />)
 
     expect(await screen.findByText(/Izinkan Fixture Client/)).toBeTruthy()
-    expect(screen.getByText(/Workspace: Workspace Fixture/)).toBeTruthy()
-    expect(screen.getByText('Android Fixture')).toBeTruthy()
+    expect(screen.getByText('Izinkan Fixture Client?')).toBeTruthy()
+    expect(screen.getByText('Workspace Fixture')).toBeTruthy()
     expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(String(fetchMock.mock.calls[0][0])).toContain(endpoint)
     const begin = fetchMock.mock.calls[1][1]
@@ -76,9 +76,8 @@ describe('AgentConsentFlow', () => {
   it('posts an approved decision with the consent confirmation and keeps the browser on-page when the endpoint returns 503', async () => {
     const fetchMock = createFetch(503)
     render(<AgentConsentFlow endpoint={endpoint} authorization={authorization} />)
-    await screen.findByText('Android Fixture')
-    expect((screen.getByRole('checkbox') as HTMLElement).getAttribute('aria-checked')).toBe('true')
-    fireEvent.click(screen.getByRole('button', { name: 'Izinkan' }))
+    await screen.findByText('Workspace Fixture')
+    fireEvent.click(screen.getByRole('button', { name: /^Izinkan dan kembali/ }))
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3))
     const decision = JSON.parse(String(fetchMock.mock.calls[2][1]?.body)) as Record<string, unknown>
@@ -101,22 +100,22 @@ describe('AgentConsentFlow', () => {
     const assign = vi.fn()
     vi.stubGlobal('location', { origin: window.location.origin, assign })
     render(<AgentConsentFlow endpoint={endpoint} controlKind="native" />)
-    await screen.findByText('Android Fixture')
-    expect((screen.getByRole('checkbox') as HTMLElement).getAttribute('aria-checked')).toBe('true')
+    await screen.findByText('Workspace Fixture')
     fireEvent.click(screen.getByRole('combobox', { name: 'Berlaku selama' }))
     fireEvent.click(screen.getByRole('option', { name: '24 jam' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Izinkan' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Izinkan dan kembali/ }))
 
     await waitFor(() => expect(assign).toHaveBeenCalledExactlyOnceWith(callback))
-    const decision = JSON.parse(String(fetchMock.mock.calls[2][1]?.body)) as { expiresAt?: string; deviceIds: string[] }
+    const decision = JSON.parse(String(fetchMock.mock.calls[2][1]?.body)) as { expiresAt?: string; deviceIds: string[]; allPhones?: true }
     expect(decision.deviceIds).toEqual(['device-a'])
+    expect(decision.allPhones).toBe(true)
     expect(decision.expiresAt).toMatch(/^\d{4}-\d{2}-\d{2}T/)
   })
 
   it('posts denial without device IDs and does not navigate after a 503 response', async () => {
     const fetchMock = createFetch(503)
     render(<AgentConsentFlow endpoint={endpoint} authorization={authorization} />)
-    await screen.findByText('Android Fixture')
+    await screen.findByText('Workspace Fixture')
     fireEvent.click(screen.getByRole('button', { name: 'Tolak' }))
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3))
@@ -132,9 +131,8 @@ describe('AgentConsentFlow', () => {
     const assign = vi.fn()
     vi.stubGlobal('location', { origin: window.location.origin, assign })
     render(<AgentConsentFlow endpoint={endpoint} authorization={authorization} />)
-    await screen.findByText('Android Fixture')
-    expect((screen.getByRole('checkbox') as HTMLElement).getAttribute('aria-checked')).toBe('true')
-    fireEvent.click(screen.getByRole('button', { name: 'Izinkan' }))
+    await screen.findByText('Workspace Fixture')
+    fireEvent.click(screen.getByRole('button', { name: /^Izinkan dan kembali/ }))
     await waitFor(() => expect(assign).toHaveBeenCalledExactlyOnceWith(callback))
   })
 

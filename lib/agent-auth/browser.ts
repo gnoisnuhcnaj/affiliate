@@ -32,7 +32,7 @@ const mutation = z.discriminatedUnion('action', [
   z.object({ action: z.literal('register'), client: z.object({ id, name: z.string().min(1).max(100), redirectUris: z.array(z.string().max(2048)).min(1).max(8) }).strict() }).strict(),
   z.object({ action: z.literal('begin'), authorization: z.record(z.string(), z.unknown()) }).strict(),
   z.object({ action: z.literal('resume') }).strict(),
-  z.object({ action: z.literal('decide'), consentId: id, confirmation: z.string().regex(/^[A-Za-z0-9_-]{43}$/), decision: z.enum(['approved', 'denied']), deviceIds: z.array(id).min(1).max(32).optional(), expiresAt: z.iso.datetime().optional() }).strict(),
+  z.object({ action: z.literal('decide'), consentId: id, confirmation: z.string().regex(/^[A-Za-z0-9_-]{43}$/), decision: z.enum(['approved', 'denied']), deviceIds: z.array(id).min(1).max(32).optional(), allPhones: z.literal(true).optional(), expiresAt: z.iso.datetime().optional() }).strict(),
   z.object({ action: z.literal('revoke'), delegationId: id }).strict(),
 ])
 /** Workspace picker data for the authenticated browser; no workspace or principal is taken from the request. */

@@ -14,9 +14,21 @@ import { handleNativeLifecycle } from './native-lifecycle'
 import { handleNativeUserRequest } from './native-user-http'
 import { selectNativeConnector } from './native-control-connector'
 import { nativeControlCapabilities } from './native-control-consent'
+import { includeNewPhones } from '@/lib/agent-all-phones'
 import { resolveAgentCredential } from '@/lib/agent-auth/runtime'
 import { withWorkspaceTransaction } from '@/lib/workspaces/transaction'
 import type { NativeControlRuntime } from './native-control-runtime'
+
+const PHONES_FRESH_MS = 15_000
+const phonesCheckedAt = new WeakMap<DbConnection, number>()
+
+/** A phone plugged in a moment ago should work in a chat that is already open. */
+async function refreshPhones(appDb: DbConnection, workspaceId: string) {
+  if (Date.now() - (phonesCheckedAt.get(appDb) ?? 0) < PHONES_FRESH_MS) return
+  phonesCheckedAt.set(appDb, Date.now())
+  // Agents keep the phones they had if this fails.
+  await includeNewPhones(appDb, workspaceId).catch(error => console.error('[agent-all-phones]', error))
+}
 
 /** Native control gateway composition. The exact delegated connector is selected server-side;
  * every request revalidates the stored client session, grant, device freshness and bridge.
@@ -30,6 +42,7 @@ export async function handleNativeControlGateway(
   options?: { appDb?: DbConnection },
 ): Promise<Response> {
   const { binding, user } = runtime
+  if (options?.appDb) await refreshPhones(options.appDb, binding.workspaceId)
   const store = createNativeClientSessionStore(user, binding.origin)
   const localTools = options?.appDb
     ? combineNativeLocalTools<FlowToolPrincipal>(
