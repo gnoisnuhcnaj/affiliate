@@ -39,6 +39,8 @@ import {
 import { Badge } from '@/components/reui/badge'
 import { Button } from '@/components/ui/button'
 import { NewActionButton } from '@/components/new-action-button'
+import { PageFilters } from '@/components/page-filters'
+import { useIsMobile } from '@/hooks/use-mobile'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -320,6 +322,7 @@ export function UploadedPanel({ initialCartIncomplete = false }: { initialCartIn
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({})
 
   // Filters
+  const isMobile = useIsMobile()
   const [platformFilter, setPlatformFilter] = useState(initialCartIncomplete ? 'tiktok' : 'all')
   const [cartIncompleteFilter, setCartIncompleteFilter] = useState(initialCartIncomplete)
   /** 'all' | one tag. Case-insensitive exact match, like /content's filter. */
@@ -1124,6 +1127,16 @@ export function UploadedPanel({ initialCartIncomplete = false }: { initialCartIn
 
   if (!canViewUploaded) return null
 
+  const resetFilters = () => {
+    setPlatformFilter('all')
+    setCartIncompleteFilter(false)
+    setTagFilter('all')
+    setDeviceFilter('all')
+    setRange(undefined)
+    setSortOrder('desc')
+    setRowSelection({})
+  }
+
   return (
     <div className="flex flex-col gap-6">
       {/* ONE control row, the same shape /content uses: page title, then the
@@ -1139,9 +1152,11 @@ export function UploadedPanel({ initialCartIncomplete = false }: { initialCartIn
           group rather than replacing it, and a selection can never push the
           New Upload button off the row. */}
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex w-full items-center gap-1.5 md:w-auto">
+        <div className="flex items-center gap-1.5">
           <h2 className="shrink-0 text-2xl font-semibold tracking-tight"><MobileNavigationTitle>Uploaded</MobileNavigationTitle></h2>
         </div>
+        {/* A second row of its own on a phone, dissolved into this one from md. */}
+        <div className="flex flex-wrap items-center gap-2 max-md:order-last max-md:w-full md:contents">
         {/* The same pill tabs /content uses for its views. */}
         <div role="tablist" aria-label="Tampilan Uploaded" className="flex items-center gap-1.5">
           {([
@@ -1166,8 +1181,11 @@ export function UploadedPanel({ initialCartIncomplete = false }: { initialCartIn
             </Button>
           ))}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Select value={platformFilter} onValueChange={(value) => { if (cartIncompleteFilter) setCartIncompleteFilter(false); setPlatformFilter(value) }}>
+        <div className="flex flex-wrap items-center gap-2 max-md:contents">
+          <PageFilters
+            filters={[
+              { label: 'Platform', active: platformFilter !== 'all', control: (
+<Select value={platformFilter} onValueChange={(value) => { if (cartIncompleteFilter) setCartIncompleteFilter(false); setPlatformFilter(value) }}>
             <SelectTrigger className="w-[170px]">
               <SelectValue />
             </SelectTrigger>
@@ -1180,11 +1198,10 @@ export function UploadedPanel({ initialCartIncomplete = false }: { initialCartIn
               ))}
             </SelectContent>
           </Select>
-          {/* Tag filter (2026-10-07). Only offered when a tag exists in the
-              library — an empty dropdown is a control that can only ever return
-              nothing. Derived from the loaded rows, so it needs no request. */}
-          {tagOptions.length > 0 && (
-            <Select value={tagFilter} onValueChange={setTagFilter}>
+) },
+              // Tag and phone filters only exist when a row can match them.
+              ...(tagOptions.length > 0 ? [{ label: 'Tag', active: tagFilter !== 'all', control: (
+<Select value={tagFilter} onValueChange={setTagFilter}>
               <SelectTrigger className="w-[150px]">
                 <SelectValue placeholder="Tag" />
               </SelectTrigger>
@@ -1197,9 +1214,9 @@ export function UploadedPanel({ initialCartIncomplete = false }: { initialCartIn
                 ))}
               </SelectContent>
             </Select>
-          )}
-          {mobileDeviceOptions.length > 0 && (
-            <Select
+) }] : []),
+              ...(mobileDeviceOptions.length > 0 ? [{ label: 'Perangkat', active: deviceFilter !== 'all', control: (
+<Select
               value={deviceFilter}
               onValueChange={(value) => {
                 setDeviceFilter(value)
@@ -1219,8 +1236,9 @@ export function UploadedPanel({ initialCartIncomplete = false }: { initialCartIn
                 ))}
               </SelectContent>
             </Select>
-          )}
-          <Popover>
+) }] : []),
+              { label: 'Tanggal', active: range?.from !== undefined, control: (
+<Popover>
             <PopoverTrigger asChild>
               <Button variant="outline" className="justify-start font-normal">
                 <CalendarDays />
@@ -1235,12 +1253,14 @@ export function UploadedPanel({ initialCartIncomplete = false }: { initialCartIn
                 mode="range"
                 selected={range}
                 onSelect={setRange}
-                numberOfMonths={2}
+                numberOfMonths={isMobile ? 1 : 2}
                 autoFocus
               />
             </PopoverContent>
           </Popover>
-          {view === 'table' && <Select value={sortOrder} onValueChange={(v) => setSortOrder(v as 'desc' | 'asc')}>
+) },
+              ...(view === 'table' ? [{ label: 'Urutan', active: sortOrder !== 'desc', control: (
+<Select value={sortOrder} onValueChange={(v) => setSortOrder(v as 'desc' | 'asc')}>
             <SelectTrigger className="w-[150px]">
               <SelectValue />
             </SelectTrigger>
@@ -1248,7 +1268,12 @@ export function UploadedPanel({ initialCartIncomplete = false }: { initialCartIn
               <SelectItem value="desc">Terbaru dulu</SelectItem>
               <SelectItem value="asc">Terlama dulu</SelectItem>
             </SelectContent>
-          </Select>}
+          </Select>
+) }] : []),
+            ]}
+            onReset={resetFilters}
+            resultLabel={`${filtered.length} unggahan`}
+          />
           {cartIncompleteFilter && (
             <div className="flex items-center gap-1">
               <Badge variant="warning-light">Keranjang TikTok belum lengkap</Badge>
@@ -1268,27 +1293,22 @@ export function UploadedPanel({ initialCartIncomplete = false }: { initialCartIn
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => {
-                setPlatformFilter('all')
-                setCartIncompleteFilter(false)
-                setTagFilter('all')
-                setDeviceFilter('all')
-                setRange(undefined)
-                setRowSelection({})
-              }}
+              className="max-md:hidden"
+              onClick={resetFilters}
             >
               Reset filter
             </Button>
           )}
-          <span className="text-sm text-muted-foreground">
+          <span className="text-sm text-muted-foreground max-md:hidden">
             {filtered.length} unggahan
           </span>
+        </div>
         </div>
         {/* `ml-auto` targets the ROW's right edge, not this block's — the same
             reasoning `content-view-switcher` records at its own action slot.
             Inside the block it would only reach the block's edge, which sits
             mid-row once the filters wrap. */}
-        <div className="ml-auto flex shrink-0 items-center gap-2">
+        <div className="ml-auto flex items-center justify-end gap-2 max-md:flex-wrap md:shrink-0">
           {canEditUploaded && selectedIds.length > 0 && (
             <>
               <span className="text-sm text-muted-foreground">{selectedIds.length} dipilih</span>
@@ -1304,7 +1324,8 @@ export function UploadedPanel({ initialCartIncomplete = false }: { initialCartIn
           <TikTokCartScheduleSheet canEdit={canEditUploaded} onChanged={() => void load()} />
           {canEditUploaded && <Tooltip>
             <TooltipTrigger asChild>
-              <span className="inline-flex">
+              {/* Off for now, so it does not take room on a phone. */}
+              <span className="inline-flex max-md:hidden">
                 <NewActionButton disabled>
                   <Plus />
                   New Upload

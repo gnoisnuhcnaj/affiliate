@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react'
 import { Search } from 'lucide-react'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { PageFilters } from '@/components/page-filters'
 import { MobileNavigationTitle } from '@/components/mobile-navigation'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -134,10 +135,12 @@ export default function ProductViewSwitcher({
           screen reader. */}
       <div className="flex flex-wrap items-center gap-3">
         {title && (
-          <div className="flex w-full items-center gap-1.5 md:w-auto">
+          <div className="flex items-center gap-1.5">
             <h2 className="shrink-0 text-2xl font-semibold tracking-tight"><MobileNavigationTitle>{title}</MobileNavigationTitle></h2>
           </div>
         )}
+        {/* A second row of its own on a phone, dissolved into this one from md. */}
+        <div className="flex items-center gap-2 max-md:order-last max-md:w-full md:contents">
         <TabsList className="grid w-[88px] shrink-0 grid-cols-2">
           <TabsTrigger value="gallery" aria-label="Gallery" title="Gallery" className="flex items-center justify-center">
             {/* Album icon */}
@@ -161,17 +164,21 @@ export default function ProductViewSwitcher({
         {/* No `ml-auto`: the filters sit immediately right of the view switcher,
             so the row reads as one control strip instead of two clusters with a
             gap in the middle. */}
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
+        <div className="flex flex-wrap items-center gap-2 max-md:contents">
+          <div className="relative max-md:min-w-0 max-md:flex-1">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari nama, brand, atau PIC..."
-              className="w-48 pl-9"
+              placeholder="Cari produk atau PIC"
+              className="w-full pl-9 md:w-48"
             />
           </div>
-          <Select value={brandFilter} onValueChange={setBrandFilter}>
+          <PageFilters
+            compact
+            filters={[
+{ label: 'Brand', active: brandFilter !== 'all', control: (
+<Select value={brandFilter} onValueChange={setBrandFilter}>
             <SelectTrigger className="w-[140px]">
               <SelectValue placeholder="Brand" />
             </SelectTrigger>
@@ -184,7 +191,9 @@ export default function ProductViewSwitcher({
               ))}
             </SelectContent>
           </Select>
-          <Select value={picFilter} onValueChange={setPicFilter}>
+) },
+{ label: 'PIC', active: picFilter !== 'all', control: (
+<Select value={picFilter} onValueChange={setPicFilter}>
             <SelectTrigger className="w-[140px]">
               <SelectValue placeholder="PIC" />
             </SelectTrigger>
@@ -197,13 +206,19 @@ export default function ProductViewSwitcher({
               ))}
             </SelectContent>
           </Select>
+) },
+            ]}
+            onReset={resetFilters}
+            resultLabel={`${(activeTab === 'gallery' ? filteredGallery : filteredAll).length} produk`}
+          />
           {hasFilter && (
-            <Button variant="ghost" onClick={resetFilters}>
+            <Button variant="ghost" className="max-md:hidden" onClick={resetFilters}>
               Reset
             </Button>
           )}
         </div>
 
+        </div>
         {/* OUTSIDE the filter block, and that is the point: `ml-auto` pushes to
             the end of its own flex PARENT. Inside the block it only reached the
             block's right edge, which sits mid-row — the same trap /content
