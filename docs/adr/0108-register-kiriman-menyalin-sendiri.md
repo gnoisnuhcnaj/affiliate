@@ -16,6 +16,7 @@ Add to Library meminta admin menekan **Mulai Upload**, menunggu, lalu menekan **
 5. **Tombol simpan bernama Simpan ke Library**, atau Simpan & Jadwalkan bila memakai jadwal. Hitungan data wajib ada di dalam tombol dan hilang saat lengkap. Media kiriman tidak dihitung karena bukan isian admin.
 6. **Tombol tutup di kanan header** untuk semua dialog dan panel samping. Tombol kembali tetap di kiri.
 7. **Dropdown selebar isinya** dan rata kanan dengan nilainya. Lebar pemicunya hanya diikuti sampai 11rem.
+8. **Isian wajib yang masih kosong berwarna biru.** Pasang kelas `settings-required` pada `Field`; warnanya hilang sendiri setelah terisi. Isian opsional dan otomatis tetap abu-abu, kesalahan tetap merah.
 
 ## Konsekuensi
 

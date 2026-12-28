@@ -186,7 +186,7 @@ export function ContentProductsTable({
             <Button
               variant={list ? 'ghost' : 'outline'}
               size="sm"
-              className={list ? 'h-13 w-full justify-start gap-2.5 rounded-none px-5 text-base font-normal text-sky-600 hover:text-sky-600 sm:text-[15px] dark:text-sky-400' : 'w-fit'}
+              className={list ? 'h-13 w-full justify-start gap-2.5 rounded-none px-5 text-base font-normal sm:text-[15px] ' + (selected.length ? 'text-muted-foreground' : 'text-sky-600 hover:text-sky-600 dark:text-sky-400') : 'w-fit'}
             >
               <Plus />
               Tambah produk

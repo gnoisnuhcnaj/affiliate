@@ -381,7 +381,7 @@ export function AutoScheduleManualDialog({
         </DialogHeader>
 
         <FieldGroup>
-          <Field data-invalid={showUrlError}>
+          <Field className="settings-required" data-invalid={showUrlError}>
             <FieldLabel>Link {target?.kind === 'comment' ? 'komentar' : 'postingan'}</FieldLabel>
               <Input
                 value={url}
@@ -420,7 +420,7 @@ export function AutoScheduleManualDialog({
               />
               {attempted && !filled.date && <FieldError>Tanggal wajib diisi</FieldError>}
             </Field>
-            <Field data-invalid={attempted && !filled.time}>
+            <Field className="settings-required" data-invalid={attempted && !filled.time}>
               <FieldLabel>Jam</FieldLabel>
               {/* Two lists, not a native time input (2026-09-24): the native
                   control is a spinner pair with no visible options, so

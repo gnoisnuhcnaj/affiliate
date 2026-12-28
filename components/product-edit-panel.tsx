@@ -321,7 +321,7 @@ export function ProductEditPanel({
           {/* Brand first, then the name: the operator picks (or types) the brand
               they are cataloguing under and only then identifies the product
               inside it — the same top-down order the brand filter implies. */}
-          <Field data-invalid={brandField.invalid(!brand?.trim(), attempted)}>
+          <Field className="settings-required" data-invalid={brandField.invalid(!brand?.trim(), attempted)}>
             <FieldLabel>Brand</FieldLabel>
             <Autocomplete
               options={brandOptions}
@@ -332,20 +332,21 @@ export function ProductEditPanel({
                 // own to hand us, so the commit is what marks it touched.
                 brandField.markTouched()
               }}
-              placeholder="Pilih brand atau ketik yang baru"
+              placeholder="Pilih atau ketik brand"
               allowCreate
               invalid={brandField.show(!brand?.trim(), attempted)}
             />
             {brandField.show(!brand?.trim(), attempted) && <FieldError>Brand wajib diisi.</FieldError>}
           </Field>
 
-          <Field data-invalid={nameField.invalid(!name.trim(), attempted)}>
+          <Field className="settings-required" data-invalid={nameField.invalid(!name.trim(), attempted)}>
             <FieldLabel htmlFor="edit-panel-name">Nama Produk</FieldLabel>
             <Input
               id="edit-panel-name"
               value={name}
               onChange={(e) => nameField.handlers.onChange(e.target.value)}
               onBlur={nameField.handlers.onBlur}
+              placeholder="Isi nama produk"
               aria-invalid={nameField.invalid(!name.trim(), attempted)}
               disabled={saving}
             />
@@ -357,7 +358,7 @@ export function ProductEditPanel({
               no longer draws its own, so the pair below stays single. */}
           <Separator />
 
-          <Field data-invalid={badShopeeLink || badShopeeRequired || undefined}>
+          <Field className="settings-required" data-invalid={badShopeeLink || badShopeeRequired || undefined}>
             <FieldLabel htmlFor="edit-panel-shopee">Link produk Shopee</FieldLabel>
             <div className="settings-value">
               <Input
@@ -413,7 +414,7 @@ export function ProductEditPanel({
               </span>
             </Field>
 
-            <Field data-invalid={picField.invalid(!picMemberId, attempted)}>
+            <Field className="settings-required" data-invalid={picField.invalid(!picMemberId, attempted)}>
               <FieldLabel>PIC Register</FieldLabel>
               <Select
                 value={picMemberId ?? undefined}

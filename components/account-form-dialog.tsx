@@ -641,14 +641,14 @@ export function AccountFormDialog({
               )}
             </Field>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field data-invalid={usernameField.invalid(!usernameFilled, attempted)}>
+              <Field className="settings-required" data-invalid={usernameField.invalid(!usernameFilled, attempted)}>
                 <FieldLabel htmlFor="account-username">Username</FieldLabel>
                 <Input
                   id="account-username"
                   value={username}
                   onChange={(e) => usernameField.handlers.onChange(e.target.value)}
                   onBlur={usernameField.handlers.onBlur}
-                  placeholder="@livougroup"
+                  placeholder="Isi @username"
                   aria-invalid={usernameField.invalid(!usernameFilled, attempted)}
                 />
                 {usernameField.show(!usernameFilled, attempted) && (

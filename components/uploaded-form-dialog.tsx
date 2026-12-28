@@ -472,7 +472,7 @@ export function UploadedFormDialog({
           </DialogDescription>
         </DialogHeader>
         <FieldGroup>
-          <Field data-invalid={contentField.invalid(!filled.content, attempted)}>
+          <Field className="settings-required" data-invalid={contentField.invalid(!filled.content, attempted)}>
             <FieldLabel>Content</FieldLabel>
             <Popover open={contentPickerOpen} onOpenChange={setContentPickerOpen}>
               <PopoverTrigger asChild>
@@ -480,6 +480,7 @@ export function UploadedFormDialog({
                   variant="outline"
                   role="combobox"
                   aria-expanded={contentPickerOpen}
+                  data-placeholder={!chosenItem ? '' : undefined}
                   className="w-full justify-between font-normal"
                   aria-invalid={contentField.invalid(!filled.content, attempted)}
                 >
@@ -531,7 +532,7 @@ export function UploadedFormDialog({
           </Field>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field data-invalid={platformField.invalid(!filled.platform, attempted)}>
+            <Field className="settings-required" data-invalid={platformField.invalid(!filled.platform, attempted)}>
               <FieldLabel>Platform</FieldLabel>
               {/* Also filled by link auto-detection, so the pick marks it touched
                   and applyLinkDetection does the same when it fills one. */}
@@ -561,7 +562,7 @@ export function UploadedFormDialog({
                 `00.00` — an hour nobody entered. Every completed step now reads
                 in one shape (`formatWibStamp`, 2026-09-27), which is the other
                 reason this field is a clock and not a date. */}
-            <Field data-invalid={dateField.invalid(!filled.date, attempted)}>
+            <Field className="settings-required" data-invalid={dateField.invalid(!filled.date, attempted)}>
               <FieldLabel htmlFor="unggah-date">Tanggal &amp; jam (WIB)</FieldLabel>
               <Input
                 id="unggah-date"
@@ -575,7 +576,7 @@ export function UploadedFormDialog({
             </Field>
           </div>
 
-          <Field data-invalid={productsField.invalid(!filled.products, attempted)}>
+          <Field className="settings-required" data-invalid={productsField.invalid(!filled.products, attempted)}>
             <FieldLabel>Product</FieldLabel>
             <Popover open={productPickerOpen} onOpenChange={setProductPickerOpen}>
               <PopoverTrigger asChild>
@@ -583,6 +584,7 @@ export function UploadedFormDialog({
                   variant="outline"
                   role="combobox"
                   aria-expanded={productPickerOpen}
+                  data-placeholder={selectedProductIds.length === 0 ? '' : undefined}
                   disabled={!itemId}
                   className="w-full justify-between font-normal"
                   aria-invalid={productsField.invalid(!filled.products, attempted)}
@@ -689,7 +691,7 @@ export function UploadedFormDialog({
             </Field>
           )}
 
-          <Field data-invalid={accountField.invalid(!filled.account, attempted)}>
+          <Field className="settings-required" data-invalid={accountField.invalid(!filled.account, attempted)}>
             <FieldLabel>Akun Sosmed</FieldLabel>
             <Select
               value={socialAccountId || undefined}
@@ -784,7 +786,7 @@ export function UploadedFormDialog({
                 <Input id="unggah-notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
               </Field>
 
-              <Field data-invalid={linkField.invalid(!filled.link, attempted)}>
+              <Field className="settings-required" data-invalid={linkField.invalid(!filled.link, attempted)}>
                 <FieldLabel htmlFor="unggah-link">Link upload</FieldLabel>
                 <Input
                   id="unggah-link"

@@ -865,7 +865,7 @@ export function NewContentSheet({
                     assignment metadata). Required by the API, but the button
                     stays enabled: submit sets `attempted` and the FieldError
                     below appears, per the repo's validation convention. */}
-                <Field orientation="horizontal" className={SETTINGS_ROW} data-invalid={(attempted && !filled.creationMethod) || undefined}>
+                <Field orientation="horizontal" className={cn(SETTINGS_ROW, 'settings-required')} data-invalid={(attempted && !filled.creationMethod) || undefined}>
                   <FieldContent className="flex-none gap-0">
                     <FieldLabel className={SETTINGS_LABEL}>Metode Creation</FieldLabel>
                     {attempted && !filled.creationMethod && <FieldError className="text-xs">Wajib dipilih.</FieldError>}
@@ -891,7 +891,7 @@ export function NewContentSheet({
                   </Select>
                 </Field>
 
-                <Field orientation="horizontal" className={SETTINGS_ROW} data-invalid={(attempted && !filled.creator) || undefined}>
+                <Field orientation="horizontal" className={cn(SETTINGS_ROW, 'settings-required')} data-invalid={(attempted && !filled.creator) || undefined}>
                   <FieldContent className="flex-none gap-0">
                     <FieldLabel htmlFor="content-creator" className={SETTINGS_LABEL}>Creator</FieldLabel>
                     {attempted && !filled.creator && <FieldError className="text-xs">Wajib dipilih.</FieldError>}
@@ -900,7 +900,7 @@ export function NewContentSheet({
                     ? <span id="content-creator" className={SETTINGS_VALUE}>{creatorSpaceSource.creatorName}</span>
                     : <CreatorPicker id="content-creator" row value={creatorId} onChange={setCreatorId} disabled={saving} invalid={attempted && !filled.creator} />}
                 </Field>
-                <Field orientation="horizontal" className={SETTINGS_ROW} data-invalid={(attempted && !filled.pic) || undefined}>
+                <Field orientation="horizontal" className={cn(SETTINGS_ROW, 'settings-required')} data-invalid={(attempted && !filled.pic) || undefined}>
                   <FieldContent className="flex-none gap-0">
                     <FieldLabel className={SETTINGS_LABEL}>PIC</FieldLabel>
                     {attempted && !filled.pic && <FieldError className="text-xs">Wajib dipilih.</FieldError>}
