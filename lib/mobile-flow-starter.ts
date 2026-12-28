@@ -108,6 +108,14 @@ const SUGGESTED_UPLOAD_STEPS: Record<MobileMcpPlatform, readonly MobileFlowStep[
       each: 'product',
       action: { do: 'tap_product', target: ['exact:Tambah'] },
     },
+    // Shopee may lay an error page over the product it did add; one step back shows "Selesai".
+    {
+      id: 'tutup-error',
+      title: 'Tutup halaman error Shopee bila muncul',
+      each: 'product',
+      optional: true,
+      action: { do: 'tap', target: ['com.shopee.id:id/home_btn'] },
+    },
     {
       id: 'simpan-produk',
       title: 'Simpan produk',
