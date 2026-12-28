@@ -338,14 +338,17 @@ function createFlowPlayer(invokeTool: MobileToolInvoker, options?: FlowEngineOpt
       }
     }
 
+    function showsCaption(elements: readonly ScreenElement[], caption: string, letters = 24): boolean {
+      const expected = captionFingerprint(caption).slice(0, letters)
+      return (
+        expected.length < 3 ||
+        elements.some((element) => captionFingerprint(`${element.text} ${element.label}`).includes(expected))
+      )
+    }
+
     /** Publishing with an empty or foreign caption cannot be undone, so look before the button. */
     function assertCaptionVisible(elements: readonly ScreenElement[], caption: string): void {
-      const expected = captionFingerprint(caption).slice(0, 24)
-      if (expected.length < 3) return
-      const visible = elements.some((element) =>
-        captionFingerprint(`${element.text} ${element.label}`).includes(expected),
-      )
-      if (!visible) throw new FlowStepError('Caption tidak terlihat di layar terakhir')
+      if (!showsCaption(elements, caption)) throw new FlowStepError('Caption tidak terlihat di layar terakhir')
     }
 
     function requireUpload(): NonNullable<FlowPlay['upload']> {
@@ -489,11 +492,19 @@ function createFlowPlayer(invokeTool: MobileToolInvoker, options?: FlowEngineOpt
         case 'type_caption': {
           const { caption } = requireUpload()
           if (!caption.trim()) return 'Tanpa caption'
-          const { element } = await findOnScreen(action.target)
-          await tap(element)
-          await delay(stepDelayMs, signal)
-          await type(caption, false, 'Caption tidak bisa diketik')
-          return undefined
+          // A page that is still opening swallows the first tap, and the text with it.
+          for (let attempt = 0; ; attempt += 1) {
+            const { element } = await findOnScreen(action.target)
+            await tap(element)
+            await delay(stepDelayMs, signal)
+            await type(caption, false, 'Caption tidak bisa diketik')
+            if (attempt === 1) return undefined
+            // Typing again over a caption that is only slow to appear would post it twice in a row.
+            for (let wait = 0; wait < 2; wait += 1) {
+              await delay(stepDelayMs, signal)
+              if (showsCaption(await look(), caption, 8)) return undefined
+            }
+          }
         }
         case 'type_product': {
           const { element } = await findOnScreen(action.target)

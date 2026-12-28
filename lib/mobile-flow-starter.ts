@@ -94,6 +94,14 @@ const SUGGESTED_UPLOAD_STEPS: Record<MobileMcpPlatform, readonly MobileFlowStep[
       each: 'product',
       action: { do: 'type_product', target: ['edittext'] },
     },
+    // Shopee starts with the favourites of the account, which a new account does not have.
+    {
+      id: 'semua-produk',
+      title: 'Cari di semua produk',
+      each: 'product',
+      optional: true,
+      action: { do: 'tap', target: ['exact:Semua', 'exact:All'] },
+    },
     {
       id: 'pilih-produk',
       title: 'Tambah produk yang cocok',
@@ -211,13 +219,21 @@ const SUGGESTED_UPLOAD_STEPS: Record<MobileMcpPlatform, readonly MobileFlowStep[
     },
     {
       id: 'mode-reel',
-      title: 'Pilih Reel',
-      action: { do: 'tap', target: ['com.instagram.android:id/cam_dest_clips', 'exact:Reel'] },
+      title: 'Pilih Reel bila ada',
+      optional: true,
+      action: { do: 'tap', target: ['com.instagram.android:id/cam_dest_clips', 'exact:REEL', 'exact:Reel'] },
     },
     {
       id: 'pilih-video',
       title: 'Pilih video',
       action: { do: 'pick_media', target: ['com.instagram.android:id/gallery_grid_item_label', DURATION] },
+    },
+    // Some accounts have no Reel choice. A video picked as a post becomes a reel after this button.
+    {
+      id: 'lanjut-galeri',
+      title: 'Lanjut dari galeri bila diminta',
+      optional: true,
+      action: { do: 'tap', target: ['com.instagram.android:id/next_button_textview'] },
     },
     {
       id: 'tunggu-edit',
@@ -229,7 +245,7 @@ const SUGGESTED_UPLOAD_STEPS: Record<MobileMcpPlatform, readonly MobileFlowStep[
       title: 'Lanjut dari edit video',
       action: {
         do: 'tap',
-        target: ['com.instagram.android:id/clips_right_action_button', 'exact:Berikutnya', 'exact:Next'],
+        target: ['com.instagram.android:id/clips_right_action_button', 'exact:Selanjutnya', 'exact:Berikutnya', 'exact:Next'],
       },
     },
     {
@@ -309,6 +325,24 @@ export function withKnownTargets(
 }
 
 /**
+ * Adds optional steps that only some phones need, each after the step it follows elsewhere. Steps
+ * that are required here may not be required there, so the same goes for those a list made optional.
+ */
+export function withOptionalSteps(
+  base: readonly MobileFlowStep[],
+  known: readonly MobileFlowStep[],
+): MobileFlowStep[] {
+  const optionalIds = new Set(known.filter((step) => step.optional).map((step) => step.id))
+  const result = base.map((step) => (optionalIds.has(step.id) ? { ...step, optional: true } : step))
+  known.forEach((step, index) => {
+    if (!step.optional || result.some((item) => item.id === step.id)) return
+    const before = known.slice(0, index).findLast((item) => result.some((other) => other.id === item.id))
+    if (before) result.splice(result.findIndex((item) => item.id === before.id) + 1, 0, step)
+  })
+  return result
+}
+
+/**
  * The best steps for a phone that has none: those of the phone where they were proven last, enriched
  * with what every other proven phone and the built-in list know. One repair helps all later phones.
  */
@@ -333,7 +367,8 @@ export async function bestKnownSteps(
     .orderBy(desc(sql`greatest(${mobileFlows.testedAt}, coalesce(${mobileFlows.lastSuccessAt}, ''))`))
     .limit(10)
   const [best, ...others] = proven.map((flow) => flow.steps)
-  return best
-    ? { basedOn: 'other_phone', steps: withKnownTargets(best, [suggestion, ...others]) }
+  const steps = best && withKnownTargets(best, [suggestion, ...others])
+  return steps
+    ? { basedOn: 'other_phone', steps: scope.kind === 'upload_post' ? withOptionalSteps(steps, suggestion) : steps }
     : { basedOn: 'suggestion', steps: suggestion }
 }
