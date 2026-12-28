@@ -353,6 +353,7 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
         <div className="flex w-full min-w-0 shrink-0 flex-col self-center overflow-hidden rounded-[2rem] bg-muted text-popover-foreground shadow-lg ring-1 ring-foreground/10 dark:bg-background sm:w-[26rem] lg:self-stretch">
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           <div className={cn(SETTINGS_TOP_BAR, 'sticky top-0')}>
+            <DialogTitle className="min-w-0 flex-1 truncate pl-2">Register Produk</DialogTitle>
             <Button
               variant="outline"
               size="icon"
@@ -362,7 +363,6 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
             >
               <XIcon />
             </Button>
-            <DialogTitle>Register Produk</DialogTitle>
           </div>
           <div className="px-5 pt-2">
           <FieldGroup>

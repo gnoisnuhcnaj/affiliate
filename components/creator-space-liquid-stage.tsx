@@ -33,6 +33,7 @@ import { DrivePreview } from './drive-preview'
 import type { CreatorSpacePreviewMedia } from './creator-space-media-preview'
 import {
   drivePreviewUrl,
+  driveThumbnailUrl,
   isGalleryDiscussionAttachment,
   type CreatorSpaceSubmissionView,
   type DiscussionFrameAttachment,
@@ -162,15 +163,6 @@ export function driveFileIdFromUrl(value: string | undefined | null): string | n
   } catch {
     return null
   }
-}
-
-/**
- * Public Drive thumbnail for a file shared via link. A cross-origin Drive
- * iframe cannot be read as pixels, so this is the base image for frame
- * attachments of Drive-backed media (video poster frame or the photo itself).
- */
-export function driveThumbnailUrl(fileId: string, width = 1000): string {
-  return `https://drive.google.com/thumbnail?id=${encodeURIComponent(fileId)}&sz=w${width}`
 }
 
 function attachmentBaseImageUrl(attachment: DiscussionFrameAttachment): string | null {

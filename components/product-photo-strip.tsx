@@ -26,7 +26,7 @@ import { STRIP_SPRING, useStripSelectGuard } from '@/lib/strip-reorder'
  * Reorder components (lib/strip-reorder.ts), and clicks / Enter / Space
  * select.
  */
-export function ProductPhotoStrip<T extends { url: string; kind?: 'photo' | 'video' }>({
+export function ProductPhotoStrip<T extends { url: string; kind?: 'photo' | 'video'; thumbnailUrl?: string }>({
   items,
   selectedIndex,
   onSelect,
@@ -38,13 +38,14 @@ export function ProductPhotoStrip<T extends { url: string; kind?: 'photo' | 'vid
   videoPreviewTimes?: Readonly<Record<string, number>>
   selectedIndex: number
   onSelect: (index: number) => void
-  /** Receives the reordered queue; upstream owns the list state. */
-  onReorder: (next: T[]) => void
+  /** Receives the reordered queue; upstream owns the list state. Without it the order is fixed. */
+  onReorder?: (next: T[]) => void
 }) {
   // Motion Reorder owns the gesture AND the slide-aside animation; the guard
   // only suppresses the phantom click browsers fire after a drop.
   const { markDragStart, markDragEnd, consumeClick } = useStripSelectGuard()
   const [draggingUrl, setDraggingUrl] = useState<string | null>(null)
+  const [brokenThumbnails, setBrokenThumbnails] = useState<ReadonlySet<string>>(new Set())
   // Theme-driven selection styling, same pair as the carousel variant strip.
   const { resolvedTheme } = useTheme()
   const isDarkTheme = resolvedTheme === 'dark'
@@ -119,7 +120,7 @@ export function ProductPhotoStrip<T extends { url: string; kind?: 'photo' | 'vid
         axis={isLg ? 'y' : 'x'}
         values={urls}
         onReorder={(nextUrls) => {
-          onReorder(
+          onReorder?.(
             nextUrls
               .map((u) => byUrl.get(u))
               .filter((item): item is T => item !== undefined),
@@ -144,11 +145,12 @@ export function ProductPhotoStrip<T extends { url: string; kind?: 'photo' | 'vid
             </span>
           </div>
         )}
-        {items.map(({ url, kind }, index) => (
+        {items.map(({ url, kind, thumbnailUrl }, index) => (
           <Reorder.Item
             key={url}
             value={url}
             as="div"
+            drag={onReorder ? undefined : false}
             transition={STRIP_SPRING}
             whileDrag={{ scale: 1.07 }}
             onDragStart={() => {
@@ -181,10 +183,10 @@ export function ProductPhotoStrip<T extends { url: string; kind?: 'photo' | 'vid
             // too. Appearance fades animate via the property-specific list.
             // No theme-contrast border: selection reads through the dim/blur
             // difference and the BorderTrail comet instead.
-            className={`relative aspect-[9/16] w-20 shrink-0 touch-none cursor-grab overflow-hidden rounded-xl shadow-md transition-[box-shadow,opacity,filter] outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring focus-visible:opacity-100 focus-visible:blur-none lg:w-full ${
+            className={`relative aspect-[9/16] w-20 shrink-0 overflow-hidden ${onReorder ? 'touch-none cursor-grab active:cursor-grabbing' : 'cursor-pointer'} rounded-xl shadow-md transition-[box-shadow,opacity,filter] outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring focus-visible:opacity-100 focus-visible:blur-none lg:w-full ${
               // Live drag feedback: lift the slot being carried around.
               draggingUrl === url ? 'z-20 cursor-grabbing shadow-2xl ring-2 ring-primary' : ''
-            } active:cursor-grabbing ${
+            } ${
               index === selectedIndex
                 ? ''
                 : // Unselected neighbors sit back: dimmed AND slightly blurred,
@@ -199,7 +201,10 @@ export function ProductPhotoStrip<T extends { url: string; kind?: 'photo' | 'vid
                 reorder gesture dies on the spot. Same guard as the carousel
                 variant strip. Videos carry the same guard so a stray drag on a
                 slide thumbnail can't start a native gesture either. */}
-            {kind === 'video' ? (
+            {thumbnailUrl && !brokenThumbnails.has(thumbnailUrl) ? (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img src={thumbnailUrl} alt="" draggable={false} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setBrokenThumbnails((before) => new Set(before).add(thumbnailUrl))} className="pointer-events-none h-full w-full object-cover" />
+            ) : kind === 'video' ? (
               <VideoStripThumbnail key={url} src={url} previewTime={videoPreviewTimes[url] ?? 0} />
             ) : (
               /* eslint-disable-next-line @next/next/no-img-element */

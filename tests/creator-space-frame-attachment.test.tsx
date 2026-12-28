@@ -6,14 +6,13 @@ import {
   DiscussionAttachmentLightbox,
   DiscussionFrameAttachmentCard,
   driveFileIdFromUrl,
-  driveThumbnailUrl,
 } from '@/components/creator-space-liquid-stage'
 import {
   DISCUSSION_GALLERY_MAX_PHOTO_BYTES,
   DISCUSSION_GALLERY_MAX_VIDEO_BYTES,
   resolveDiscussionGalleryFile,
 } from '@/components/creator-space-liquid-discussion'
-import type { CreatorSpaceSubmissionView, DiscussionFrameAttachment } from '@/lib/creator-space-types'
+import { driveThumbnailUrl, type CreatorSpaceSubmissionView, type DiscussionFrameAttachment } from '@/lib/creator-space-types'
 
 afterEach(() => cleanup())
 

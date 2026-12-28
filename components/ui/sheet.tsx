@@ -40,7 +40,7 @@ function SheetCloseButton({ className }: { className?: string }) {
       <Button
         variant="outline"
         size="icon"
-        className={cn(SETTINGS_ROUND_BUTTON, "absolute top-3 left-4 z-20", className)}
+        className={cn(SETTINGS_ROUND_BUTTON, "absolute top-3 right-4 z-20", className)}
       >
         <XIcon />
         <span className="sr-only">Close</span>
@@ -137,7 +137,7 @@ function SheetHeader({ className, children, ...props }: React.ComponentProps<"di
       className={cn(
         SETTINGS_TOP_FADE,
         "sticky top-0 shrink-0 flex min-h-17 flex-col justify-center gap-1 px-5 py-3 before:h-[calc(100%+0.5rem)]",
-        showClose && "pl-[4.75rem]",
+        showClose && "pr-[4.75rem]",
         className
       )}
       {...props}

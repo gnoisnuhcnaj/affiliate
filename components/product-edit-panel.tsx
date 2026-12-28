@@ -303,6 +303,7 @@ export function ProductEditPanel({
     // read as the same component (2026-10-07; list look since ADR-0095).
     <div className="settings-form flex h-full w-full flex-col overflow-hidden rounded-[2rem] bg-muted text-popover-foreground shadow-lg ring-1 ring-foreground/10 dark:bg-background">
       <div className={cn(SETTINGS_TOP_BAR, 'relative')}>
+        <p className="min-w-0 flex-1 truncate pl-2 text-base font-medium">Edit Produk</p>
         <Button
           variant="outline"
           size="icon"
@@ -312,7 +313,6 @@ export function ProductEditPanel({
         >
           <XIcon />
         </Button>
-        <p className="text-base font-medium leading-none">Edit Produk</p>
       </div>
 
       <ScrollArea className="min-h-0 flex-1">

@@ -17,6 +17,8 @@ Panel Register Content disetujui dengan gaya Pengaturan iOS: kartu membulat, nam
 
 Cakupannya dialog, panel samping, drawer, konfirmasi, dan menu. Halaman tabel, login, dan `/agent-access` tidak berubah.
 
+Pembaruan ADR-0108 (2026-12-28): tombol tutup pindah ke kanan header, dan dropdown selebar isinya.
+
 ## Konsekuensi
 
 - Form baru di dalam overlay mendapat gaya ini tanpa kelas tambahan.

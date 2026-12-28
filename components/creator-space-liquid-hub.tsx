@@ -30,6 +30,7 @@ import { useIsMobile } from '@/hooks/use-mobile'
 import { useSidebar } from '@/components/ui/sidebar'
 import {
   creatorSpacePaymentLabel,
+  driveThumbnailUrl,
   type CreatorSpaceSubmissionView,
   type DiscussionFrameAttachment,
 } from '@/lib/creator-space-types'
@@ -48,7 +49,6 @@ import type { CreatorSpacePreviewMedia } from './creator-space-media-preview'
 import {
   CreatorSpaceLiquidStage,
   LiquidVersionPill,
-  driveThumbnailUrl,
   type CreatorSpaceRevisionDetail,
 } from './creator-space-liquid-stage'
 import {
