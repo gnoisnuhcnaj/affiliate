@@ -3,7 +3,7 @@ import type { Tool } from '@modelcontextprotocol/sdk/types.js'
 import type { DbConnection } from '@/db'
 import type { NativeMobileSession } from '@/connector/protocol/native-mobile-session'
 import { readAuthJson } from '@/lib/auth/request-security'
-import { NativeConnectorUnavailableError } from './native-client-sessions'
+import { NativeConnectorUnavailableError, untilPhoneReturns } from './native-client-sessions'
 import { createNativeUserOperations, type NativeCapabilities } from './native-user-runtime'
 import { nativeInvocationId } from './native-invocation'
 import { createNativeQueuedTransport } from './native-queued-transport'
@@ -45,6 +45,8 @@ export async function handleNativeUserRequest(request: Request, options: {
   localTools?: NativeLocalToolHandler<Awaited<ReturnType<typeof createNativeUserOperations>>['invocationBinding']>
   /** Optional last check that may refuse a call before it reaches the phone. */
   guard?: NativeToolGuard
+  /** How long to wait for a phone that is out of sight. */
+  phonePatienceMs?: number
 }) {
   const headers = { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' }
   const reject = (status: number) => Response.json({ error: 'native_session_unavailable' }, { status, headers })
@@ -59,7 +61,7 @@ export async function handleNativeUserRequest(request: Request, options: {
     if (!selected || !selected.clientSessionId || selected.clientSessionId.length > 256) return reject(401)
     clientSessionId = selected.clientSessionId
     operations = await createNativeUserOperations({ db: options.db, token, origin: options.origin, session: selected.connectorSession, capabilities: options.capabilities, clientSessionId })
-    prefetchedTools = await operations.listTools()
+    prefetchedTools = await untilPhoneReturns(() => operations.listTools(), options.phonePatienceMs)
   } catch (error) {
     if (error instanceof NativeConnectorUnavailableError) {
       return Response.json(

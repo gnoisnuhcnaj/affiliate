@@ -209,7 +209,7 @@ export function AccountAutomateToolLinkDialog({
         </DialogHeader>
 
         <FieldGroup>
-          <Field data-invalid={attempted && !providerId}>
+          <Field className="settings-required" data-invalid={attempted && !providerId}>
             <FieldLabel>Tools</FieldLabel>
             {enginesFailed ? (
               <FieldError>Gagal memuat daftar tool.</FieldError>
@@ -258,7 +258,7 @@ export function AccountAutomateToolLinkDialog({
             {attempted && !providerId && !noEngineForPlatform && <FieldError>Pilih Tools terlebih dahulu.</FieldError>}
           </Field>
 
-          {providerId === 'buffer' && <Field data-invalid={attempted && !connectionId}>
+          {providerId === 'buffer' && <Field className="settings-required" data-invalid={attempted && !connectionId}>
             <FieldLabel>Organisasi Buffer</FieldLabel>
             <Select value={connectionId} onValueChange={(value) => { setConnectionId(value); setEngineAccountId(undefined); setIdentityConfirmed(false); setAccounts({ status: 'idle' }) }}>
               <SelectTrigger className="w-full" aria-invalid={attempted && !connectionId}><SelectValue placeholder="Pilih organisasi Buffer" /></SelectTrigger>
@@ -267,7 +267,7 @@ export function AccountAutomateToolLinkDialog({
             {attempted && !connectionId && <FieldError>Pilih organisasi Buffer.</FieldError>}
           </Field>}
           {providerId && (providerId !== 'buffer' || connectionId) && !noEngineForPlatform && (
-            <Field data-invalid={attempted && !accountPicked ? true : undefined}>
+            <Field className="settings-required" data-invalid={attempted && !accountPicked ? true : undefined}>
               <FieldLabel>Akun di tool</FieldLabel>
               {accounts.status === 'unconfigured' ? (
                 <Alert variant="destructive">

@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import { lstat, mkdir, open, readdir, rm } from 'node:fs/promises'
+import { createHash, randomBytes } from 'node:crypto'
+import { copyFile, lstat, mkdir, open, readdir, readFile, rename, rm, utimes } from 'node:fs/promises'
 import path from 'node:path'
+import { setTimeout as wait } from 'node:timers/promises'
 import {
   MAX_MEDIA_ITEM_BYTES,
   buildDeviceMediaFileName,
@@ -150,6 +151,81 @@ export async function sweepStaleLocalStaging(
   return removed
 }
 
+/** The website said no; asking again would not change that. */
+class MediaRefusedError extends Error {}
+
+function assertMediaResponse(response: Response, what: string): void {
+  if (response.ok) return
+  void response.body?.cancel().catch(() => {})
+  const message = `${what} rejected (HTTP ${response.status})`
+  const passing = response.status >= 500 || response.status === 408 || response.status === 429
+  throw passing ? new Error(message) : new MediaRefusedError(message)
+}
+
+const CACHE_MAX_AGE_MS = 24 * 60 * 60_000
+const CACHE_MAX_BYTES = 2 * 1024 * 1024 * 1024
+const CACHE_FILE_PATTERN = /^[0-9a-f]{64}(?:\.[0-9a-f]{16}\.part)?$/
+
+/**
+ * Media already fetched for another app or phone. Object keys are never reused for other bytes, and
+ * the checksum kept next to the file catches one that was damaged on disk.
+ */
+function createMediaCache(root: string) {
+  const fileFor = (objectKey: string) => path.join(root, createHash('sha256').update(objectKey).digest('hex'))
+  const checksums = new Map<string, string>()
+
+  async function sweep(): Promise<void> {
+    const files: { file: string; bytes: number; usedAt: number }[] = []
+    for (const name of await readdir(root)) {
+      if (!CACHE_FILE_PATTERN.test(name)) continue
+      const file = path.join(root, name)
+      const stat = await lstat(file).catch(() => null)
+      if (stat?.isFile()) files.push({ file, bytes: stat.size, usedAt: stat.mtimeMs })
+    }
+    let total = 0
+    for (const { file, bytes, usedAt } of files.sort((a, b) => b.usedAt - a.usedAt)) {
+      total += bytes
+      if (total > CACHE_MAX_BYTES || Date.now() - usedAt > CACHE_MAX_AGE_MS) await rm(file, { force: true })
+    }
+  }
+
+  return {
+    /** Copies the media to `localPath`, or returns null when it has to be downloaded. */
+    async take(objectKey: string, localPath: string): Promise<{ bytes: number; sha256: string } | null> {
+      const file = fileFor(objectKey)
+      const expected = checksums.get(file)
+      if (!expected) return null
+      try {
+        const content = await readFile(file)
+        const sha256 = createHash('sha256').update(content).digest('hex')
+        if (sha256 !== expected) throw new Error('Cached media damaged')
+        await copyFile(file, localPath)
+        await utimes(file, new Date(), new Date())
+        return { bytes: content.byteLength, sha256 }
+      } catch {
+        checksums.delete(file)
+        await rm(file, { force: true }).catch(() => {})
+        await rm(localPath, { force: true }).catch(() => {})
+        return null
+      }
+    },
+    /** Best effort: a full disk must not stop an upload that already has its file. */
+    async keep(objectKey: string, localPath: string, sha256: string): Promise<void> {
+      const file = fileFor(objectKey)
+      const part = `${file}.${randomBytes(8).toString('hex')}.part`
+      try {
+        await mkdir(root, { recursive: true, mode: 0o700 })
+        await copyFile(localPath, part)
+        await rename(part, file)
+        checksums.set(file, sha256)
+        await sweep()
+      } catch {
+        await rm(part, { force: true }).catch(() => {})
+      }
+    },
+  }
+}
+
 async function readBoundedText(
   response: Response,
   limitBytes: number,
@@ -245,6 +321,10 @@ export function createMobileMediaStager(options: {
   stagingRoot: string
   runAdb: AdbCommandRunner
   fetch?: typeof fetch
+  /** Where media stays for a day, so three apps do not download the same video three times. */
+  cacheRoot?: string
+  /** Pauses between attempts. Nothing is published yet, so trying again is always safe. */
+  retryDelaysMs?: readonly number[]
 }) {
   const origin = validateOrigin(options.origin)
   if (!BRIDGE_CREDENTIAL_PATTERN.test(options.credential)) {
@@ -253,6 +333,21 @@ export function createMobileMediaStager(options: {
   const stagingRoot = validateStagingRoot(options.stagingRoot)
   const send = options.fetch ?? fetch
   const runAdb = options.runAdb
+  const retryDelaysMs = options.retryDelaysMs ?? [2_000, 6_000, 15_000]
+  const cache = options.cacheRoot ? createMediaCache(validateStagingRoot(options.cacheRoot)) : null
+
+  /** A short internet hiccup should cost a few seconds, not a scheduled post. */
+  async function patiently<T>(attempt: () => Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+    for (let tries = 0; ; tries += 1) {
+      try {
+        return await attempt()
+      } catch (error) {
+        signal?.throwIfAborted()
+        if (error instanceof MediaRefusedError || tries >= retryDelaysMs.length) throw error
+        await wait(retryDelaysMs[tries], undefined, { signal })
+      }
+    }
+  }
 
   async function cleanupJobMedia(input: {
     jobId: string
@@ -318,24 +413,20 @@ export function createMobileMediaStager(options: {
     }
 
     try {
-      const manifestDeadline = AbortSignal.any([
-        AbortSignal.timeout(20_000),
-        ...(externalSignal ? [externalSignal] : []),
-      ])
       const manifestUrl = `${origin}/api/internal-mobile-upload/media?queueId=${encodeURIComponent(input.queueId)}`
-      const manifestRes = await send(manifestUrl, {
-        method: 'GET',
-        redirect: 'error',
-        credentials: 'omit',
-        cache: 'no-store',
-        signal: manifestDeadline,
-        headers: { Authorization: `Bearer ${options.credential}` },
-      })
-      if (!manifestRes.ok) {
-        await manifestRes.body?.cancel().catch(() => {})
-        throw new Error(`Media manifest request rejected (HTTP ${manifestRes.status})`)
-      }
-      const manifestText = await readBoundedText(manifestRes, MANIFEST_RESPONSE_LIMIT, manifestDeadline)
+      const manifestText = await patiently(async () => {
+        const deadline = AbortSignal.any([AbortSignal.timeout(20_000), ...(externalSignal ? [externalSignal] : [])])
+        const response = await send(manifestUrl, {
+          method: 'GET',
+          redirect: 'error',
+          credentials: 'omit',
+          cache: 'no-store',
+          signal: deadline,
+          headers: { Authorization: `Bearer ${options.credential}` },
+        })
+        assertMediaResponse(response, 'Media manifest request')
+        return readBoundedText(response, MANIFEST_RESPONSE_LIMIT, deadline)
+      }, externalSignal)
       const manifest = mobileUploadManifestSchema.parse(JSON.parse(manifestText))
       if (manifest.queueId !== input.queueId) {
         throw new Error('Media manifest queueId mismatch')
@@ -363,24 +454,25 @@ export function createMobileMediaStager(options: {
         if (!item.downloadPath.startsWith('/api/internal-mobile-upload/media?')) {
           throw new Error('Untrusted media download path in manifest')
         }
-        const downloadDeadline = AbortSignal.any([
-          AbortSignal.timeout(180_000),
-          ...(externalSignal ? [externalSignal] : []),
-        ])
-        const mediaRes = await send(`${origin}${item.downloadPath}`, {
-          method: 'GET',
-          redirect: 'error',
-          credentials: 'omit',
-          cache: 'no-store',
-          signal: downloadDeadline,
-          headers: { Authorization: `Bearer ${options.credential}` },
-        })
-        if (!mediaRes.ok) {
-          await mediaRes.body?.cancel().catch(() => {})
-          throw new Error(`Media download rejected (HTTP ${mediaRes.status})`)
-        }
         const localPath = path.join(localDir, item.fileName)
-        const { bytes, sha256 } = await streamResponseToFile(mediaRes, localPath, downloadDeadline)
+        const known = await cache?.take(item.objectKey, localPath)
+        const { bytes, sha256 } =
+          known ??
+          (await patiently(async () => {
+            const deadline = AbortSignal.any([AbortSignal.timeout(180_000), ...(externalSignal ? [externalSignal] : [])])
+            await rm(localPath, { force: true })
+            const response = await send(`${origin}${item.downloadPath}`, {
+              method: 'GET',
+              redirect: 'error',
+              credentials: 'omit',
+              cache: 'no-store',
+              signal: deadline,
+              headers: { Authorization: `Bearer ${options.credential}` },
+            })
+            assertMediaResponse(response, 'Media download')
+            return streamResponseToFile(response, localPath, deadline)
+          }, externalSignal))
+        if (!known) await cache?.keep(item.objectKey, localPath, sha256)
         downloaded.push({
           index: item.index,
           objectKey: item.objectKey,

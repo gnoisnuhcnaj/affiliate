@@ -353,6 +353,7 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
         <div className="flex w-full min-w-0 shrink-0 flex-col self-center overflow-hidden rounded-[2rem] bg-muted text-popover-foreground shadow-lg ring-1 ring-foreground/10 dark:bg-background sm:w-[26rem] lg:self-stretch">
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           <div className={cn(SETTINGS_TOP_BAR, 'sticky top-0')}>
+            <DialogTitle className="min-w-0 flex-1 truncate pl-2">Register Produk</DialogTitle>
             <Button
               variant="outline"
               size="icon"
@@ -362,11 +363,10 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
             >
               <XIcon />
             </Button>
-            <DialogTitle>Register Produk</DialogTitle>
           </div>
           <div className="px-5 pt-2">
           <FieldGroup>
-          <Field data-invalid={brandField.invalid(!brandFilled, attempted)}>
+          <Field className="settings-required" data-invalid={brandField.invalid(!brandFilled, attempted)}>
             <FieldLabel>Nama brand</FieldLabel>
             <Autocomplete
               options={brandOptions}
@@ -377,7 +377,7 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
                 setBrand(v)
                 brandField.markTouched()
               }}
-              placeholder="Pilih brand atau ketik yang baru"
+              placeholder="Pilih atau ketik brand"
               allowCreate
               invalid={brandField.invalid(!brandFilled, attempted)}
             />
@@ -385,14 +385,14 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
               <FieldError>Pilih brand dari daftar, atau ketik nama baru lalu pilih “Baru: …”.</FieldError>
             )}
           </Field>
-          <Field data-invalid={nameField.invalid(!nameFilled, attempted)}>
+          <Field className="settings-required" data-invalid={nameField.invalid(!nameFilled, attempted)}>
             <FieldLabel htmlFor="name">Nama produk</FieldLabel>
             <Input
               id="name"
               value={name}
               onChange={(e) => nameField.handlers.onChange(e.target.value)}
               onBlur={nameField.handlers.onBlur}
-              placeholder="Yellow Dress"
+              placeholder="Isi nama produk"
               aria-invalid={nameField.invalid(!nameFilled, attempted)}
             />
             {missingName && <FieldError>Nama produk wajib diisi.</FieldError>}
@@ -405,14 +405,14 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
               forms must not drift apart. */}
           <Separator />
 
-          <Field data-invalid={shopeeField.invalid(!shopeeFilled || !shopeeLinkValid, attempted)}>
+          <Field className="settings-required" data-invalid={shopeeField.invalid(!shopeeFilled || !shopeeLinkValid, attempted)}>
             <FieldLabel htmlFor="shopee">Link produk Shopee</FieldLabel>
             <Input
               id="shopee"
               value={shopeeLink}
               onChange={(e) => shopeeField.handlers.onChange(e.target.value)}
               onBlur={shopeeField.handlers.onBlur}
-              placeholder="shopee.co.id/..."
+              placeholder="Tempel link"
               aria-invalid={shopeeField.invalid(!shopeeFilled || !shopeeLinkValid, attempted)}
             />
             {missingShopee && <FieldError>Link produk Shopee wajib diisi.</FieldError>}
@@ -436,21 +436,21 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
           {showAffiliateFields && (
           <>
           {/* Shopee affiliate registration requires both the link and its owner account. */}
-          <Field data-invalid={badShopeePair || badShopeeAffiliateLink || undefined}>
+          <Field className="settings-required" data-invalid={badShopeePair || badShopeeAffiliateLink || undefined}>
             <FieldLabel htmlFor="affiliate-shopee">{affiliateLinkLabel('shopee')} (wajib)</FieldLabel>
             <Input
               id="affiliate-shopee"
               value={affiliateShopeeLink}
               onChange={(e) => affiliateShopeeField.handlers.onChange(e.target.value)}
               onBlur={affiliateShopeeField.handlers.onBlur}
-              placeholder="s.shopee.co.id/..."
+              placeholder="Tempel link"
               // Keep format and pair errors on the link, not the account picker.
               aria-invalid={badShopeePair || badShopeeAffiliateLink || undefined}
             />
             {badShopeeAffiliateLink && <FieldError>{shopeeAffiliateLinkError}</FieldError>}
           </Field>
           {/* Its own row since the list look (ADR-0095); still one pair with the link above. */}
-          <Field>
+          <Field className="settings-required">
             <FieldLabel>Akun pemilik link</FieldLabel>
             {/* The account half of the pair is a pick, and that pick is progress
                 TOWARD a valid pair — not a mistake in one. Flagging here greeted
@@ -508,7 +508,7 @@ export function NewProductDialog({ picMembers, brandOptions }: { picMembers: Pic
             </Field>
           )}
           <Separator />
-          <Field data-invalid={picField.invalid(!picFilled, attempted)}>
+          <Field className="settings-required" data-invalid={picField.invalid(!picFilled, attempted)}>
             <FieldLabel>PIC Register</FieldLabel>
             <Select
               value={picMemberId ?? undefined}

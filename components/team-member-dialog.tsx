@@ -173,12 +173,12 @@ export function TeamMemberDialog({
         </DialogHeader>
         <FieldGroup>
           {!member && <>
-            <Field data-invalid={attempted && !name.trim()}>
+            <Field className="settings-required" data-invalid={attempted && !name.trim()}>
               <FieldLabel htmlFor="team-name">Nama</FieldLabel>
-              <Input id="team-name" required value={name} onChange={(event) => setName(event.target.value)} aria-invalid={attempted && !name.trim()} />
+              <Input id="team-name" placeholder="Isi nama" required value={name} onChange={(event) => setName(event.target.value)} aria-invalid={attempted && !name.trim()} />
               {attempted && !name.trim() && <FieldError>Nama wajib diisi.</FieldError>}
             </Field>
-            <Field data-invalid={attempted && invalidType}>
+            <Field className="settings-required" data-invalid={attempted && invalidType}>
               <FieldLabel>Tipe</FieldLabel>
               <Select value={type ?? undefined} onValueChange={setType} disabled={!!member && !canManage}>
                 <SelectTrigger className="w-full" aria-invalid={attempted && invalidType}><SelectValue placeholder="Pilih tipe anggota" /></SelectTrigger>
@@ -189,8 +189,8 @@ export function TeamMemberDialog({
           </>}
           {member && <>
             {member.type === 'agent' ? <Field><FieldLabel htmlFor="team-agent-name">Nama</FieldLabel><Input id="team-agent-name" value={name} onChange={(event) => setName(event.target.value)} /></Field> : <>
-              <Field data-invalid={attempted && (!firstName.trim() || invalidCombinedName)}><FieldLabel htmlFor="team-first-name">Nama depan</FieldLabel><Input id="team-first-name" maxLength={100} value={firstName} onChange={(event) => setFirstName(event.target.value)} aria-invalid={attempted && (!firstName.trim() || invalidCombinedName)} />{attempted && !firstName.trim() && <FieldError>Nama depan wajib diisi.</FieldError>}</Field>
-              <Field data-invalid={attempted && (!lastName.trim() || invalidCombinedName)}><FieldLabel htmlFor="team-last-name">Nama belakang</FieldLabel><Input id="team-last-name" maxLength={100} value={lastName} onChange={(event) => setLastName(event.target.value)} aria-invalid={attempted && (!lastName.trim() || invalidCombinedName)} />{attempted && !lastName.trim() && <FieldError>Nama belakang wajib diisi.</FieldError>}{attempted && !invalidStructuredName && invalidCombinedName && <FieldError>Gabungan nama maksimal 100 karakter.</FieldError>}</Field>
+              <Field className="settings-required" data-invalid={attempted && (!firstName.trim() || invalidCombinedName)}><FieldLabel htmlFor="team-first-name">Nama depan</FieldLabel><Input id="team-first-name" placeholder="Isi nama depan" maxLength={100} value={firstName} onChange={(event) => setFirstName(event.target.value)} aria-invalid={attempted && (!firstName.trim() || invalidCombinedName)} />{attempted && !firstName.trim() && <FieldError>Nama depan wajib diisi.</FieldError>}</Field>
+              <Field className="settings-required" data-invalid={attempted && (!lastName.trim() || invalidCombinedName)}><FieldLabel htmlFor="team-last-name">Nama belakang</FieldLabel><Input id="team-last-name" placeholder="Isi nama belakang" maxLength={100} value={lastName} onChange={(event) => setLastName(event.target.value)} aria-invalid={attempted && (!lastName.trim() || invalidCombinedName)} />{attempted && !lastName.trim() && <FieldError>Nama belakang wajib diisi.</FieldError>}{attempted && !invalidStructuredName && invalidCombinedName && <FieldError>Gabungan nama maksimal 100 karakter.</FieldError>}</Field>
             </>}
             {member.email && <Field><FieldLabel>Email {member.emailVerified ? '(terverifikasi)' : '(belum terverifikasi)'}</FieldLabel><Input value={member.email} readOnly aria-readonly="true" /></Field>}
             {member.username && !legacyMemberEdit && <Field><FieldLabel>Username</FieldLabel><Input value={member.username} readOnly aria-readonly="true" /><FieldDescription>Username login tidak dapat diubah dari profil.</FieldDescription></Field>}

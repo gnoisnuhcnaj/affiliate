@@ -27,9 +27,9 @@ export function CreatorSpaceMediaLinkFields({ format, links, attempted, onFormat
       if (attempted && !error && check && check.status !== 'valid') error = 'Tunggu pemeriksaan link selesai sebelum mengirim.'
       const invalid = !!error && (attempted || check?.status === 'error')
       const id = `submission-${automatic ? 'auto' : kind}-link-${index}`
-      return <Field key={id} data-invalid={invalid}>
+      return <Field key={id} className="settings-required" data-invalid={invalid}>
         <div className="flex items-center justify-between gap-2"><FieldLabel htmlFor={id}>{kind === 'carousel' ? `Slide ${index + 1}${index === 0 ? ' · Cover' : ''}` : automatic ? 'Link Media Google Drive' : kind === 'reel' ? 'Link Video Google Drive' : 'Link Foto Google Drive'}</FieldLabel>{changedSlides?.[index] && <Badge variant="secondary">Hasil revisi</Badge>}{(automatic ? links.length > 1 : kind === 'carousel' && links.length > 2) && <Button type="button" size="sm" variant="ghost" aria-label={`Hapus Slide ${index + 1}`} onClick={() => onLinksChange(links.filter((_, slot) => slot !== index))}>Hapus</Button>}</div>
-        <InputGroup><InputGroupInput id={id} value={link} onChange={event => onLinksChange(links.map((value, slot) => slot === index ? event.target.value : value))} aria-invalid={invalid} aria-describedby={invalid ? `${id}-error` : undefined} />{check && check.status !== 'idle' && <InputGroupAddon align="inline-end"><CreatorLinkStatusIcon status={check.status} /></InputGroupAddon>}</InputGroup>
+        <InputGroup><InputGroupInput id={id} placeholder="Tempel link Google Drive" value={link} onChange={event => onLinksChange(links.map((value, slot) => slot === index ? event.target.value : value))} aria-invalid={invalid} aria-describedby={invalid ? `${id}-error` : undefined} />{check && check.status !== 'idle' && <InputGroupAddon align="inline-end"><CreatorLinkStatusIcon status={check.status} /></InputGroupAddon>}</InputGroup>
         {invalid && <FieldError id={`${id}-error`} className="block truncate" title={error}>{error}</FieldError>}
       </Field>
     })}

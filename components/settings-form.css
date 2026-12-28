@@ -247,3 +247,25 @@
     }
   }
 }
+
+/* A required field that is still empty shows its text in blue; everything
+ * optional or already filled stays neutral. Put `settings-required` on the
+ * Field: the colour leaves by itself once there is a value. */
+[data-slot='field'].settings-required:not([data-invalid='true']) {
+  --required-color: var(--color-sky-600);
+
+  &:is(.dark *) {
+    --required-color: var(--color-sky-400);
+  }
+
+  [data-placeholder],
+  [data-placeholder] > span {
+    /* Beats the row colours above, which are far more specific. */
+    color: var(--required-color) !important;
+  }
+
+  input::placeholder {
+    color: var(--required-color) !important;
+    opacity: 1;
+  }
+}

@@ -128,6 +128,8 @@ Indeks seluruh keputusan arsitektur **Affiliate LivouGroup** (`ADR-0001` sampai 
 | [ADR-0104](0104-menghubungkan-claude-tanpa-istilah-teknis.md) | Panduan Hubungkan Claude yang selesai sendiri, halaman izin berbahasa sehari-hari, slot kosong tidak merah | Diterima |
 | [ADR-0105](0105-satu-sambungan-claude-untuk-hp-dan-data-website.md) | Satu sambungan Claude untuk HP dan data website, tanpa memilih izin | Diterima (mengganti sebagian ADR-0104) |
 | [ADR-0106](0106-hp-mencoba-dulu-sebelum-claude.md) | HP mencoba langkah yang sudah dikenal tanpa AI; Claude hanya membetulkan langkah yang berhenti | Diterima (mengubah sebagian ADR-0097 dan 0098) |
+| [ADR-0107](0107-izin-claude-untuk-semua-hp.md) | Satu persetujuan Claude berlaku untuk semua HP, termasuk yang ditambahkan nanti | Diterima (mengubah sebagian ADR-0104) |
+| [ADR-0108](0108-register-kiriman-menyalin-sendiri.md) | Register kiriman menyalin media sendiri; tombol tutup di kanan dan dropdown selebar isinya | Diterima (mengubah sebagian ADR-0055 dan 0095) |
 | [ADR-0090](0090-snapshot-gambar-frame-diskusi-ke-object-storage.md) | Snapshot Gambar Dasar Lampiran Frame Diskusi ke Object Storage | Diterima |
 
 ## 7. Infrastruktur & Lingkungan

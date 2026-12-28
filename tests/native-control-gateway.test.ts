@@ -38,13 +38,15 @@ vi.mock('@/lib/workspaces/transaction', async importOriginal => {
 import {
   iamOrganizations, iamApplications, iamIdentities, iamMemberships, iamGrants, iamPrincipalMappings,
   teamMembers, workspaces, workspaceMembers, workspaceBridges, workspaceDevices,
-  agentClients, agentDelegations, nativeMobileSessions,
+  agentClients, agentDelegationDevices, agentDelegations, nativeMobileSessions,
 } from '@/db/schema'
 import { beginAgentConsent, decideAgentConsent } from '@/lib/agent-auth/consent'
 import { AGENT_CONTROL_SCOPE, AGENT_READ_SCOPE, agentControlResource, agentResource, parseAgentAuthorization } from '@/lib/agent-auth/contract'
 import { createAgentTokenFamily } from '@/lib/agent-auth/refresh-tokens'
 import { exchangeAgentCredential } from '@/lib/agent-auth/runtime'
 import { createNativeDbOperations } from '@/lib/workspaces/native-mobile-db'
+import { includeNewPhones } from '@/lib/agent-all-phones'
+import { mutateInternalInventoryPrefs } from '@/lib/internal-inventory-prefs'
 import { handleNativeControlGateway } from '@/lib/agent-mcp/native-control-gateway'
 import { handleNativeControlBrowserRequest } from '@/lib/agent-mcp/native-control-browser'
 import { handleNativeControlDcr } from '@/lib/agent-mcp/native-control-dcr'
@@ -152,6 +154,9 @@ it('selects exactly one delegated connector and rejects missing, ambiguous and o
   await f.db.update(nativeMobileSessions).set({ revokedAt: new Date(f.now).toISOString() }).where(eq(nativeMobileSessions.id, 'native-connector-2'))
   await f.db.insert(workspaceBridges).values({ id: 'other-bridge', workspaceId, hostId: 'other-host', name: 'Other', credentialHash: 'b'.repeat(64) })
   await f.db.insert(workspaceDevices).values({ id: 'other-device', workspaceId, bridgeId: 'other-bridge', serial: 'OTHER-BRIDGE', name: 'Other', state: 'device', lastSeenAt: new Date(f.now).toISOString() })
+  // One grant may span two PCs: the chat drives the PC with a phone online.
+  const both = await controlGrant(f, ['native-device', 'native-other-device', 'other-device'])
+  expect(await f.scoped(tx => selectNativeConnector(tx, f.principal, workspaceId, both.grant.id, origin, { now: f.now, transaction: run => run(tx) }))).toEqual(session)
   const other = await controlGrant(f, ['other-device'])
   await expect(f.scoped(tx => selectNativeConnector(tx, f.principal, workspaceId, other.grant.id, origin, { now: f.now, transaction: run => run(tx) }))).rejects.toThrow(/No delegated|Ambiguous/)
 })
@@ -312,9 +317,9 @@ it('gives website data with the owner approval, and lets only the owner change i
     const response = await handleNativeControlBrowserRequest(request, runtime, f.db, 'current')
     return { status: response.status, json: await response.json() as Record<string, unknown> }
   }
-  const approve = async () => {
+  const approve = async (extra: Record<string, unknown> = {}) => {
     const { json: consent } = await send({ action: 'begin', authorization: f.authorization })
-    const { status, json } = await send({ action: 'decide', consentId: consent.id, confirmation: consent.confirmation, decision: 'approved', deviceIds: ['native-device'] })
+    const { status, json } = await send({ action: 'decide', consentId: consent.id, confirmation: consent.confirmation, decision: 'approved', deviceIds: ['native-device'], ...extra })
     expect(status).toBe(200)
     return json.delegationId as string
   }
@@ -337,6 +342,28 @@ it('gives website data with the owner approval, and lets only the owner change i
   expect((await send({ action: 'website_access', delegationId: byOwner, allowed: false }, 'https://evil.test')).status).toBe(403)
   expect((await send({ action: 'website_access', delegationId: byOwner, allowed: false })).status).toBe(200)
   expect((await access()).ids).toEqual([byStaff])
+
+  // Approved for every phone: later ones join by themselves, ticked grants stay as they were.
+  const forAll = await approve({ allPhones: true })
+  const later = { workspaceId, bridgeId: 'native-bridge', state: 'device', lastSeenAt: new Date().toISOString() }
+  await f.db.insert(workspaceDevices).values([
+    { ...later, id: 'hp-baru', serial: 'BARU', name: 'HP Baru' },
+    { ...later, id: 'hp-diputuskan', serial: 'DIPUTUSKAN', name: 'HP Diputuskan' },
+  ])
+  await mutateInternalInventoryPrefs(f.db, { action: 'hide_device', deviceId: 'hp-diputuskan', hidden: true })
+  await includeNewPhones(f.db, workspaceId)
+  await includeNewPhones(f.db, workspaceId)
+  const grants = (await send()).json.grants as { id: string; allPhones: boolean; deviceNames: string[] }[]
+  const phonesOf = (id: string) => grants.find(grant => grant.id === id)
+  expect(phonesOf(forAll)?.allPhones).toBe(true)
+  expect(phonesOf(forAll)?.deviceNames.toSorted()).toEqual(['HP Baru', 'Not selected', 'Selected'])
+  expect(phonesOf(byOwner)).toMatchObject({ allPhones: false, deviceNames: ['Selected'] })
+
+  // A revoked agent never gains anything.
+  expect((await send({ action: 'revoke', delegationId: forAll })).status).toBe(200)
+  await f.db.insert(workspaceDevices).values({ ...later, id: 'hp-terakhir', serial: 'TERAKHIR', name: 'HP Terakhir' })
+  await includeNewPhones(f.db, workspaceId)
+  expect(await f.db.select().from(agentDelegationDevices).where(eq(agentDelegationDevices.deviceId, 'hp-terakhir'))).toEqual([])
 })
 
 it('runs the real gateway composition directly without per-tap approval, returns 405 for GET, 503 when offline, and includes scope in WWW-Authenticate', async () => {
@@ -358,11 +385,11 @@ it('runs the real gateway composition directly without per-tap approval, returns
 
   // Connector offline returns 503 JSON-RPC error (NOT 401!).
   const initBody = { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: LATEST_PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: 'test', version: '1' } } }
-  const offlineInit = await native(new Request(`${origin}/api/agent-mcp/native`, {
+  const offlineInit = await handleNativeControlGateway(new Request(`${origin}/api/agent-mcp/native`, {
     method: 'POST',
     headers: { authorization: `Bearer ${tokens.accessToken}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
     body: JSON.stringify(initBody),
-  }))
+  }), runtime, { phonePatienceMs: 0 })
   expect(offlineInit.status).toBe(503)
   expect(await offlineInit.json()).toMatchObject({ jsonrpc: '2.0', id: 1, error: { code: -32000 } })
 

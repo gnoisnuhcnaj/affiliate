@@ -1,13 +1,10 @@
 'use client'
 
-import { drivePreviewUrl } from '@/lib/creator-space-types'
-import { driveFolderId } from '@/lib/drive-folder'
-import { CreatorSpaceMediaPreview } from './creator-space-media-preview'
+import { driveThumbnailUrl } from '@/lib/creator-space-types'
 
 import { useEffect, useRef, useState } from 'react'
 import { reconcileImportStatus, IMPORT_PROGRESS_LABELS, type CreatorSpaceMediaStatus } from '@/lib/creator-space-import-types'
 import { OperationProgress, type TransferProgress } from './operation-progress'
-import { DrivePreview } from './drive-preview'
 import { StagedMediaPreview } from './staged-media-preview'
 import { postFormWithProgress } from './upload-request-client'
 import Link from 'next/link'
@@ -64,7 +61,6 @@ import {
   SETTINGS_HEADING,
   SETTINGS_HINT,
   SETTINGS_LABEL,
-  SETTINGS_PILL,
   SETTINGS_ROUND_BUTTON,
   SETTINGS_ROW,
   SETTINGS_TEXTAREA,
@@ -106,6 +102,23 @@ interface MediaDraft {
   /** Object URL — doubles as the identity key for selection/reorder. */
   url: string
   kind: MediaKind
+}
+
+/** One slide of a Creator submission; the Drive picture shows until our own copy is ready. */
+interface ImportSlide {
+  url: string
+  kind: MediaKind
+  thumbnailUrl?: string
+}
+
+function importSlides(source: { driveUrl: string; mediaLinks?: string[] }, status: CreatorSpaceMediaStatus): ImportSlide[] {
+  const pictures = (source.mediaLinks?.length ? source.mediaLinks : [source.driveUrl]).map((link) => {
+    const fileId = /\/file\/d\/([\w-]+)/.exec(link)?.[1]
+    return fileId ? driveThumbnailUrl(fileId) : undefined
+  })
+  if (status.status !== 'ready') return pictures.flatMap((url) => (url ? [{ url, kind: 'photo' as const, thumbnailUrl: url }] : []))
+  const media = status.media?.length ? status.media : [{ url: status.previewUrl, kind: status.kind }]
+  return media.map(({ url, kind }, index) => ({ url, kind, thumbnailUrl: pictures[index] }))
 }
 
 /** One Akun identity, with every platform row it owns. */
@@ -158,7 +171,7 @@ export function NewContentSheet({
   onClose,
   onCreated,
 }: {
-  creatorSpaceSource?: { id: string; revision: number; driveUrl: string; creatorId: string; creatorName: string; brand: string }
+  creatorSpaceSource?: { id: string; revision: number; driveUrl: string; mediaLinks?: string[]; creatorId: string; creatorName: string; brand: string }
   onClose?: () => void
   onCreated?: () => void | Promise<void>
   products: UploadableProduct[]
@@ -252,6 +265,16 @@ export function NewContentSheet({
   const sourceId = creatorSpaceSource?.id
   const sourceRevision = creatorSpaceSource?.revision
   const importSourceRef = useRef('')
+  const autoStarted = useRef('')
+  /** What a save that is waiting for the media looks at. */
+  const importState = useRef<{ media: CreatorSpaceMediaStatus; error: string | null }>({ media: importMedia, error: importError })
+  useEffect(() => { importState.current = { media: importMedia, error: importError } }, [importMedia, importError])
+  const [waitingForMedia, setWaitingForMedia] = useState(false)
+  const stopWaiting = useRef(false)
+  useEffect(() => {
+    stopWaiting.current = false
+    return () => { stopWaiting.current = true }
+  }, [])
   useEffect(() => { importSourceRef.current = open ? `${sourceId}:${sourceRevision}` : '' }, [sourceId, sourceRevision, open])
 
   useEffect(() => {
@@ -371,8 +394,35 @@ export function NewContentSheet({
     } finally { activeImport.current = false; importRequest.current = false; setUploadingImport(false); setImportRefresh((value) => value + 1) }
   }
 
+  // The copy to our own storage needs no decision, so nobody has to start it (ADR-0108).
+  useEffect(() => {
+    const source = `${sourceId}:${sourceRevision}`
+    if (!sourceId || !open || checkingImport || importError || importMedia.status !== 'idle' || autoStarted.current === source) return
+    autoStarted.current = source
+    void startImport()
+  })
+
+  /** Saving never needs a second click: it waits for the rest of the copy. Null when the panel was closed. */
+  const waitForMedia = async () => {
+    if (importMedia.status === 'failed') {
+      await startImport()
+      await new Promise((resolve) => setTimeout(resolve, 300))
+    }
+    while (!stopWaiting.current) {
+      const { media, error } = importState.current
+      if (media.status === 'ready') return media
+      if (error) throw new Error(error)
+      if (media.status === 'completed') throw new Error('Content sudah tersimpan di Library.')
+      if (media.status !== 'idle' && media.status !== 'importing') throw new Error(media.error ?? 'Media perlu diperiksa sebelum disimpan.')
+      await new Promise((resolve) => setTimeout(resolve, 300))
+    }
+    return null
+  }
+
   // Jenis is DERIVED from the queue — never chosen, never stored as state.
   const jenis = deriveJenis(queue)
+  const slides = creatorSpaceSource ? importSlides(creatorSpaceSource, importMedia) : []
+  const slide = slides[Math.min(previewIndex, slides.length - 1)]
 
   const selectedAccount = accountOptions?.find((option) => option.username === accountUsername)
   const platformPlans = planRegisterPlatforms({
@@ -380,9 +430,7 @@ export function NewContentSheet({
     deviceSlots,
     crossPost: accountUsername && Object.hasOwn(crossPostPrefs, accountUsername) ? crossPostPrefs[accountUsername] : undefined,
     excluded: excludedPlatforms,
-    carousel: creatorSpaceSource
-      ? importMedia.status === 'ready' && (importMedia.media?.length ?? 1) > 1
-      : jenis === 'carousel',
+    carousel: creatorSpaceSource ? slides.length > 1 : jenis === 'carousel',
   })
   const targetPlans = platformPlans.filter((plan) => plan.selected)
   const secondCaptionTargets = targetPlans
@@ -402,7 +450,8 @@ export function NewContentSheet({
     pic: picMemberId !== null,
     creator: creatorId !== '',
     // No media at all → the jenis is undecidable, so the form is incomplete.
-    media: creatorSpaceSource ? importMedia.status === 'ready' : queue.length > 0,
+    // A Creator submission brings its own media, so there is nothing to fill in.
+    ...(creatorSpaceSource ? {} : { media: queue.length > 0 }),
   }
 
   const missingRequired = Object.values(filled).some((ok) => !ok)
@@ -486,9 +535,9 @@ export function NewContentSheet({
   }
 
   const handleOpenChange = (next: boolean) => {
-    if (saving) return
+    if (saving && !waitingForMedia) return
     setOpen(next)
-    if (!next) { resetForm(); onClose?.() }
+    if (!next) { stopWaiting.current = true; resetForm(); onClose?.() }
   }
 
   /**
@@ -533,11 +582,14 @@ export function NewContentSheet({
     }
     if (saving) return
     if (creatorSpaceSource) {
-      if (importMedia.status !== 'ready') return
       setSaving(true)
+      stopWaiting.current = false
       try {
+        setWaitingForMedia(true)
+        const media = await waitForMedia().finally(() => setWaitingForMedia(false))
+        if (!media) return
         const payload = {
-          attemptId: importMedia.attemptId,
+          attemptId: media.attemptId,
           expectedRevision: creatorSpaceSource.revision,
           productIds: selectedProducts.map((product) => product.id),
           picMemberId,
@@ -667,7 +719,7 @@ export function NewContentSheet({
       variant="outline"
       className={SETTINGS_ROUND_BUTTON}
       aria-label="Tutup"
-      disabled={saving}
+      disabled={saving && !waitingForMedia}
       onClick={() => handleOpenChange(false)}
     >
       <X />
@@ -675,17 +727,17 @@ export function NewContentSheet({
   )
   const requiredTotal = Object.keys(filled).length
   const requiredDone = Object.values(filled).filter(Boolean).length
-  const requiredPill = (
-    <span className={SETTINGS_PILL} role="img" aria-label={`${requiredDone} dari ${requiredTotal} data wajib terisi`} title="Data wajib yang sudah terisi">
-      <svg viewBox="0 0 20 20" className="size-5 -rotate-90" fill="none" strokeWidth="2.5" aria-hidden="true">
-        <circle cx="10" cy="10" r="8" className="stroke-foreground/15" />
+  const requiredRing = (
+    <span className="absolute right-4 flex items-center gap-1.5 text-sm" aria-hidden="true" title="Data wajib yang sudah terisi">
+      <svg viewBox="0 0 20 20" className="size-4.5! -rotate-90" fill="none" strokeWidth="3">
+        <circle cx="10" cy="10" r="8" className="stroke-current opacity-20" />
         <circle
           cx="10"
           cy="10"
           r="8"
           pathLength={requiredTotal}
           strokeDasharray={`${requiredDone} ${requiredTotal}`}
-          className={cn('transition-[stroke-dasharray] duration-300 motion-reduce:transition-none', requiredDone === requiredTotal ? 'stroke-success' : 'stroke-sky-500')}
+          className="stroke-sky-500 transition-[stroke-dasharray] duration-300 motion-reduce:transition-none"
         />
       </svg>
       <span className="tabular-nums">{requiredDone}/{requiredTotal}</span>
@@ -723,29 +775,26 @@ export function NewContentSheet({
               lg width (`height × 9/16`, capped at 853px → 480px), so healthy
               layout is unchanged. */}
           <div className={cn(SETTINGS_TOP_BAR, 'sticky top-0 shrink-0 sm:hidden')}>
+            <p aria-hidden="true" className="min-w-0 flex-1 truncate pl-2 text-base font-medium">Register Content</p>
             {closeButton}
-            <p aria-hidden="true" className="min-w-0 flex-1 truncate text-base font-medium">Register Content</p>
-            {requiredPill}
           </div>
           <div className="relative flex w-full max-w-[340px] shrink-0 flex-col items-center gap-3 self-center max-sm:max-w-none max-sm:gap-0 max-sm:px-4 max-sm:pt-1 lg:h-[min(calc(100dvh-120px),853px)] lg:w-auto lg:max-w-[min(calc((100dvh-120px)*9/16),480px)] lg:self-auto">
             {creatorSpaceSource ? <>
               <div data-slot="import-media-preview" className="relative aspect-[9/16] h-auto w-full max-w-[340px] shrink-0 self-center overflow-hidden rounded-[38px] bg-black max-sm:aspect-auto max-sm:h-[38dvh] max-sm:max-w-none max-sm:rounded-[1.625rem] dark:bg-muted lg:h-[min(calc(100dvh-120px),853px)] lg:w-auto lg:max-w-none lg:self-auto">
-                {importMedia.status === 'ready' ? importMedia.media?.length ? <div className="absolute inset-x-0 top-0 bottom-24"><CreatorSpaceMediaPreview media={importMedia.media} title="Preview carousel untuk Library" /></div> : <StagedMediaPreview src={importMedia.previewUrl} kind={importMedia.kind} onVideoPreviewFrame={(src, time) => setVideoPreviewTimes(before => before[src] === time ? before : { ...before, [src]: time })} /> : driveFolderId(creatorSpaceSource.driveUrl) ? <p className="p-4 text-sm text-muted-foreground">Carousel tersimpan pada versi kiriman. Siapkan media untuk membuka preview Library.</p> : <DrivePreview title="Preview kiriman untuk library" src={drivePreviewUrl(creatorSpaceSource.driveUrl)} sourceUrl={creatorSpaceSource.driveUrl} />}
-              <div className={cn('absolute inset-x-0 bottom-0 flex flex-col gap-2 bg-background/90 p-4 backdrop-blur-md', importMedia.status === 'ready' && !importError && 'max-sm:hidden')} aria-live="polite">
+                {slide
+                  ? <StagedMediaPreview src={slide.url} kind={slide.kind} onVideoPreviewFrame={(src, time) => setVideoPreviewTimes(before => before[src] === time ? before : { ...before, [src]: time })} />
+                  : <p className="p-4 text-sm text-muted-foreground">Media kiriman sedang disiapkan.</p>}
+              <div className={cn('absolute inset-x-0 bottom-0 flex flex-col gap-2 bg-background/90 p-4 backdrop-blur-md', importMedia.status === 'ready' && !importError && 'hidden')} aria-live="polite">
                 {importError && <p className="text-sm text-destructive">{importError}</p>}
-                {checkingImport || uploadingImport || importMedia.status === 'importing' ? importError ? null : <OperationProgress label={importMedia.status === 'importing' && importMedia.progress ? IMPORT_PROGRESS_LABELS[importMedia.progress.stage] : checkingImport ? 'Memeriksa status upload…' : 'Menyiapkan impor media…'} bytes={importMedia.status === 'importing' && importMedia.progress?.stage === 'downloading' && importMedia.progress.loadedBytes !== undefined ? { loadedBytes: importMedia.progress.loadedBytes, totalBytes: importMedia.progress.totalBytes } : undefined} /> : importMedia.status === 'ready' ? <p className="text-sm text-muted-foreground">Upload selesai — lengkapi Register Content.</p> : importMedia.status === 'completed' ? <p className="text-sm text-muted-foreground">Content sudah tersimpan di Library.</p> : importMedia.status === 'unknown' || importMedia.status === 'stale' ? <p className="text-sm text-muted-foreground">{importMedia.error ?? 'Upload perlu diperiksa sebelum dilanjutkan.'}</p> : <Button onClick={() => void startImport()} disabled={uploadingImport || checkingImport || Boolean(importError)}>{importMedia.status === 'failed' ? 'Coba Upload Lagi' : 'Mulai Upload'}</Button>}
+                {checkingImport || uploadingImport || importMedia.status === 'importing' ? importError ? null : <OperationProgress label={importMedia.status === 'importing' && importMedia.progress ? IMPORT_PROGRESS_LABELS[importMedia.progress.stage] : checkingImport ? 'Memeriksa status upload…' : 'Menyiapkan impor media…'} bytes={importMedia.status === 'importing' && importMedia.progress?.stage === 'downloading' && importMedia.progress.loadedBytes !== undefined ? { loadedBytes: importMedia.progress.loadedBytes, totalBytes: importMedia.progress.totalBytes } : undefined} /> : importMedia.status === 'ready' || importMedia.status === 'idle' ? null : importMedia.status === 'completed' ? <p className="text-sm text-muted-foreground">Content sudah tersimpan di Library.</p> : importMedia.status === 'unknown' || importMedia.status === 'stale' ? <p className="text-sm text-muted-foreground">{importMedia.error ?? 'Upload perlu diperiksa sebelum dilanjutkan.'}</p> : <Button onClick={() => void startImport()} disabled={uploadingImport || checkingImport || Boolean(importError)}>Coba Lagi</Button>}
                 {importMedia.status === 'failed' && <p className="text-sm text-destructive">{importMedia.error}</p>}
-                {(importError || importMedia.status === 'unknown' || importMedia.status === 'importing' || importMedia.status === 'completed') && <Button variant="outline" disabled={checkingImport || uploadingImport} onClick={() => { setCheckingImport(true); setImportRefresh((value) => value + 1) }}>Periksa Status</Button>}
+                {(importError || importMedia.status === 'unknown' || importMedia.status === 'completed') && <Button variant="outline" disabled={checkingImport || uploadingImport} onClick={() => { setCheckingImport(true); setImportRefresh((value) => value + 1) }}>Periksa Status</Button>}
                 {importError && <p className="text-sm text-muted-foreground">Periksa status sebelum mengulangi upload.</p>}
               </div>
               </div>
-              {!(importMedia.status === 'ready' && importMedia.media?.length) && <div className="contents max-sm:hidden"><ProductPhotoStrip
-                items={importMedia.status === 'ready' ? [{ url: importMedia.previewUrl, kind: importMedia.kind }] : []}
-                videoPreviewTimes={videoPreviewTimes}
-                selectedIndex={0}
-                onSelect={() => {}}
-                onReorder={() => {}}
-              /></div>}
+              <div className={cn('contents', slides.length < 2 && 'max-sm:hidden')}>
+                <ProductPhotoStrip items={slides} videoPreviewTimes={videoPreviewTimes} selectedIndex={previewIndex} onSelect={setPreviewIndex} />
+              </div>
             </> : <>
             <ProductPhotoPicker
               previewUrl={queue[previewIndex]?.url ?? null}
@@ -785,16 +834,16 @@ export function NewContentSheet({
                 rows as they pass underneath (2026-12-25). */}
             <div className="flex min-h-0 flex-1 scroll-py-24 flex-col lg:overflow-y-auto">
             <div className={cn(SETTINGS_TOP_BAR, 'sticky top-0 shrink-0 max-sm:static max-sm:p-0 max-sm:before:hidden')}>
-              <span className="contents max-sm:hidden">{closeButton}</span>
-              <DialogTitle className="min-w-0 flex-1 truncate text-base max-sm:sr-only">Register Content</DialogTitle>
+              <DialogTitle className="min-w-0 flex-1 truncate pl-2 text-base max-sm:sr-only">Register Content</DialogTitle>
               {/* No visible description: it only listed the fields the form
                   already shows. Kept for its aria wiring (2026-09-24). */}
               <DialogDescription className="sr-only">
-                {creatorSpaceSource ? 'Mulai upload media dari preview, lalu lengkapi dan simpan Register Content.' : 'Isi data content, lalu unggah foto atau video.'}
+                {creatorSpaceSource ? 'Lengkapi data content, lalu simpan ke Library. Media kiriman disalin otomatis.' : 'Isi data content, lalu unggah foto atau video.'}
               </DialogDescription>
-              <span className="contents max-sm:hidden">{requiredPill}</span>
+              <span className="contents max-sm:hidden">{closeButton}</span>
             </div>
             <div className="px-4 pt-1 max-sm:pt-5">
+              <fieldset disabled={saving} className="contents">
               <FieldGroup className="settings-plain gap-6">
                 <FieldGroup className={SETTINGS_CARD}>
                 {/* ID Content first: readonly preview whose letter follows the
@@ -816,7 +865,7 @@ export function NewContentSheet({
                     assignment metadata). Required by the API, but the button
                     stays enabled: submit sets `attempted` and the FieldError
                     below appears, per the repo's validation convention. */}
-                <Field orientation="horizontal" className={SETTINGS_ROW} data-invalid={(attempted && !filled.creationMethod) || undefined}>
+                <Field orientation="horizontal" className={cn(SETTINGS_ROW, 'settings-required')} data-invalid={(attempted && !filled.creationMethod) || undefined}>
                   <FieldContent className="flex-none gap-0">
                     <FieldLabel className={SETTINGS_LABEL}>Metode Creation</FieldLabel>
                     {attempted && !filled.creationMethod && <FieldError className="text-xs">Wajib dipilih.</FieldError>}
@@ -842,7 +891,7 @@ export function NewContentSheet({
                   </Select>
                 </Field>
 
-                <Field orientation="horizontal" className={SETTINGS_ROW} data-invalid={(attempted && !filled.creator) || undefined}>
+                <Field orientation="horizontal" className={cn(SETTINGS_ROW, 'settings-required')} data-invalid={(attempted && !filled.creator) || undefined}>
                   <FieldContent className="flex-none gap-0">
                     <FieldLabel htmlFor="content-creator" className={SETTINGS_LABEL}>Creator</FieldLabel>
                     {attempted && !filled.creator && <FieldError className="text-xs">Wajib dipilih.</FieldError>}
@@ -851,7 +900,7 @@ export function NewContentSheet({
                     ? <span id="content-creator" className={SETTINGS_VALUE}>{creatorSpaceSource.creatorName}</span>
                     : <CreatorPicker id="content-creator" row value={creatorId} onChange={setCreatorId} disabled={saving} invalid={attempted && !filled.creator} />}
                 </Field>
-                <Field orientation="horizontal" className={SETTINGS_ROW} data-invalid={(attempted && !filled.pic) || undefined}>
+                <Field orientation="horizontal" className={cn(SETTINGS_ROW, 'settings-required')} data-invalid={(attempted && !filled.pic) || undefined}>
                   <FieldContent className="flex-none gap-0">
                     <FieldLabel className={SETTINGS_LABEL}>PIC</FieldLabel>
                     {attempted && !filled.pic && <FieldError className="text-xs">Wajib dipilih.</FieldError>}
@@ -1040,16 +1089,19 @@ export function NewContentSheet({
                   />
                 )}
 
-                {attempted && !filled.media && (
-                  <FieldError className="px-5">{creatorSpaceSource ? 'Klik Mulai Upload dan tunggu upload selesai sebelum Simpan Register.' : 'Unggah minimal satu foto atau video.'}</FieldError>
+                {attempted && filled.media === false && (
+                  <FieldError className="px-5">Unggah minimal satu foto atau video.</FieldError>
                 )}
               </FieldGroup>
+              </fieldset>
             </div>
             <DialogFooter className={cn(SETTINGS_BOTTOM_BAR, 'max-sm:pb-[max(1rem,env(safe-area-inset-bottom))]')}>
-              {saving && <div className="rounded-3xl border border-foreground/10 bg-card/70 px-5 py-3 backdrop-blur-xl"><OperationProgress label={transfer?.label ?? (creatorSpaceSource ? 'Mendaftarkan konten ke Library…' : 'Menyiapkan upload…')} bytes={transfer?.bytes} /></div>}
-              <Button className="h-12 rounded-full shadow-lg hover:bg-primary hover:brightness-90 disabled:opacity-100 disabled:brightness-75 text-base sm:text-[15px]" onClick={handleSubmit} disabled={saving || uploadingImport || (creatorSpaceSource !== undefined && importMedia.status === 'importing')}>
-                {saving ? (creatorSpaceSource ? 'Menambahkan…' : 'Mengunggah...') : wantsSchedule ? targetPlans.length ? `Simpan & Jadwalkan ${targetPlans.length} Platform` : 'Simpan & Jadwalkan' : creatorSpaceSource ? 'Simpan Register' : 'Upload'}
+              {saving && <div className="rounded-3xl border border-foreground/10 bg-card/70 px-5 py-3 backdrop-blur-xl"><OperationProgress label={waitingForMedia ? 'Menunggu media selesai disalin…' : transfer?.label ?? (creatorSpaceSource ? 'Mendaftarkan konten ke Library…' : 'Menyiapkan upload…')} bytes={transfer?.bytes} /></div>}
+              <Button className="relative h-12 rounded-full shadow-lg hover:bg-primary hover:brightness-90 disabled:opacity-100 disabled:brightness-75 text-base sm:text-[15px]" onClick={handleSubmit} aria-describedby="register-content-progress" disabled={saving}>
+                {saving ? 'Menyimpan…' : wantsSchedule ? targetPlans.length ? `Simpan & Jadwalkan ${targetPlans.length} Platform` : 'Simpan & Jadwalkan' : 'Simpan ke Library'}
+                {!saving && requiredDone < requiredTotal && requiredRing}
               </Button>
+              <span id="register-content-progress" className="sr-only">{requiredDone} dari {requiredTotal} data wajib terisi</span>
             </DialogFooter>
             </div>
           </div>

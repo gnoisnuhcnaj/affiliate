@@ -14,7 +14,7 @@ import type { Tool } from '@modelcontextprotocol/sdk/types.js'
 import { createHash } from 'node:crypto'
 import { createAuthenticatedNativeDbOperations, createNativeDbOperations } from '@/lib/workspaces/native-mobile-db'
 import { handleNativeLifecycle } from '@/lib/agent-mcp/native-lifecycle'
-import { createNativeClientSessionStore, NativeAuthError } from '@/lib/agent-mcp/native-client-sessions'
+import { createNativeClientSessionStore, MAX_CLIENT_SESSIONS, NativeAuthError } from '@/lib/agent-mcp/native-client-sessions'
 import { handleNativeUserRequest } from '@/lib/agent-mcp/native-user-http'
 import { saveNativeResourceOwnership, resolveNativeResourceOwnership, revokeNativeResourceOwnership } from '@/lib/agent-mcp/native-resource-registry'
 import { createNativeUserOperations, nativeGrantAuthorizer } from '@/lib/agent-mcp/native-user-runtime'
@@ -667,9 +667,11 @@ describe('real PostgreSQL workspace boundary', () => {
         await clientSessions.revoke(refreshedControl.accessToken, issuedClient.handle)
         expect(await clientSessions.resolve(refreshedControl.accessToken, issuedClient.handle)).toBeNull()
         const budgetHandles = []
-        for (let i = 0; i < 8; i++) budgetHandles.push(await clientSessions.issue(refreshedControl.accessToken, session))
-        await expect(clientSessions.issue(refreshedControl.accessToken, session)).rejects.toThrow('budget exceeded')
-        for (const issued of budgetHandles) await clientSessions.revoke(refreshedControl.accessToken, issued.handle)
+        for (let i = 0; i <= MAX_CLIENT_SESSIONS; i++) budgetHandles.push(await clientSessions.issue(refreshedControl.accessToken, session))
+        // The oldest made room instead of the newest being refused.
+        expect(await clientSessions.resolve(refreshedControl.accessToken, budgetHandles[0].handle)).toBeNull()
+        expect(await clientSessions.resolve(refreshedControl.accessToken, budgetHandles[MAX_CLIENT_SESSIONS].handle)).not.toBeNull()
+        for (const issued of budgetHandles.slice(1)) await clientSessions.revoke(refreshedControl.accessToken, issued.handle)
       }
 
       // Read-only agent MCP endpoint stays isolated from control tokens and enforces origin/auth.

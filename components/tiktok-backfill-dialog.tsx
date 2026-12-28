@@ -304,14 +304,14 @@ export function TiktokBackfillDialog({
           {/* The link, and the only field the operator has to think about: the
               Akun is already decided by the Content's handle, and the date and
               clock are seeded (2026-09-26). */}
-          <Field data-invalid={linkField.invalid(linkError, attempted)}>
+          <Field className="settings-required" data-invalid={linkField.invalid(linkError, attempted)}>
             <FieldLabel htmlFor="backfill-link">Link TikTok</FieldLabel>
             <Input
               id="backfill-link"
               value={link}
               onChange={(e) => linkField.handlers.onChange(e.target.value)}
               onBlur={linkField.handlers.onBlur}
-              placeholder="tiktok.com/@akunmu/video/..."
+              placeholder="Tempel link video TikTok"
               aria-invalid={linkField.invalid(linkError, attempted)}
             />
             {/* The format verdict outranks "wajib diisi": a pasted Shopee link
@@ -363,7 +363,7 @@ export function TiktokBackfillDialog({
               />
               {attempted && !filled.date && <FieldError>Tanggal wajib diisi</FieldError>}
             </Field>
-            <Field data-invalid={attempted && !filled.time}>
+            <Field className="settings-required" data-invalid={attempted && !filled.time}>
               <FieldLabel>Jam</FieldLabel>
               {/* Two lists, not a native time input — the same call the Manual
                   dialog makes: the native control is a spinner pair with no

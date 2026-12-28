@@ -41,7 +41,7 @@ import {
   tryFlow,
   type FlowScope,
 } from '@/lib/mobile-flows'
-import { suggestedSteps, withKnownTargets } from '@/lib/mobile-flow-starter'
+import { suggestedSteps, withKnownTargets, withOptionalSteps } from '@/lib/mobile-flow-starter'
 import { handleMobileUploadMediaRequest } from '@/lib/mobile-upload-media'
 import { handleMobileUploadJobsRequest } from '@/lib/mobile-upload-runner'
 import { listLastPhoneJobs } from '@/lib/phone-jobs'
@@ -407,9 +407,19 @@ describe('a phone nobody calibrated before', () => {
       tap('a', '1', '2', '3', '4', '5', '6'),
       tap('b', 'x'),
     ])
+    const maybe = (id: string): MobileFlowStep => ({ ...tap(id, 'x'), optional: true })
+    // Steps only some phones need travel along; required ones that were missing here do not.
+    expect(withOptionalSteps([tap('a', '1'), tap('c', '3')], [maybe('a'), maybe('b'), tap('wajib', '9'), tap('c', '3')])).toEqual([
+      { ...tap('a', '1'), optional: true }, maybe('b'), tap('c', '3'),
+    ])
     const steps = [tap('a', '1'), tap('b', '2'), tap('c', '3')]
     expect(applyFlowFix(steps, { steps: [tap('popup', 'x'), tap('c', '9')], remove: ['a'] }, 'c').map((step) => step.id)).toEqual(['b', 'popup', 'c'])
     expect(() => applyFlowFix(steps, { steps: [tap('popup', 'x')], remove: [] }, null)).toThrow(/setelah ada langkah yang gagal/)
+    // Everything known can go into one try, wherever it belongs.
+    const fixed = applyFlowFix(steps, { steps: [{ ...tap('jauh', 'y'), after: 'a' }, tap('popup', 'x')], remove: [] }, 'c')
+    expect(fixed.map((step) => step.id)).toEqual(['a', 'jauh', 'b', 'popup', 'c'])
+    expect(fixed[1]).toEqual(tap('jauh', 'y'))
+    expect(() => applyFlowFix(steps, { steps: [{ ...tap('jauh', 'y'), after: 'z' }], remove: [] }, 'c')).toThrow(/"z" tidak ada/)
   })
 })
 

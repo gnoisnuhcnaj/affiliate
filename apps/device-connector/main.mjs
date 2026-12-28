@@ -869,6 +869,7 @@ async function attachAutoUploadToSharedMcp(sharedNative, saved, origin, _workspa
       origin,
       credential: saved.token,
       stagingRoot,
+      cacheRoot: path.join(root, 'mobile-media-cache'),
       runAdb,
       fetch,
     })

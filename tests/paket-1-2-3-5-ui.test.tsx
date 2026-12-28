@@ -279,6 +279,45 @@ describe('Nomor 5 UI — Jalur Cepat Creator Space -> Siap Jadwal pada NewConten
     await waitFor(() => expect(toastMocks.success).toHaveBeenCalledWith(expect.stringMatching(/^Content tersimpan dan terjadwal .*09.00 WIB$/)))
   })
 
+  it('copies the submitted slides by itself, shows them all, and lets a save wait for the rest', async () => {
+    let status: Record<string, unknown> = { status: 'idle' }
+    let starts = 0
+    const registered: unknown[] = []
+    global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/api/auth/identity')) return Response.json({ member: { id: 'pic-1' } })
+      if (url.includes('/import-media')) {
+        if (init?.method === 'POST') { starts += 1; status = { status: 'importing', attemptId: 'att-9' } }
+        return Response.json(status)
+      }
+      if (url.includes('/register-content')) { registered.push(JSON.parse(String(init?.body))); return Response.json({ contentId: 'c-9' }) }
+      return Response.json({ accounts: [], options: [] })
+    }) as unknown as typeof fetch
+    const file = (n: number) => `https://drive.google.com/file/d/SLIDE_FILE_${n}/view`
+    render(
+      <NewContentSheet
+        products={[{ id: 'prod-1', brand: 'Livou', name: 'Serum Glow C', shopeeLink: 'https://shopee.co.id/product/1/2', tiktokLink: null }]}
+        picMembers={[{ id: 'pic-1', name: 'Admin Livou' }]}
+        creatorSpaceSource={{ id: 'sub-9', revision: 1, driveUrl: file(1), mediaLinks: [1, 2, 3].map(file), creatorId: 'cr-1', creatorName: 'Creator A', brand: 'Livou' }}
+      />,
+    )
+    expect(screen.getAllByRole('button', { name: /^Foto \d dari 3$/ })).toHaveLength(3)
+    await waitFor(() => expect(starts).toBe(1))
+    expect(screen.queryByRole('button', { name: /Mulai Upload/i })).toBeNull()
+
+    fireEvent.change((screen.getAllByLabelText('mock-select-input') as HTMLSelectElement[])[0]!, { target: { value: 'self_shoot' } })
+    fireEvent.click(screen.getByRole('button', { name: /Tambah produk/i }))
+    fireEvent.click(await screen.findByText('Serum Glow C'))
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan ke Library' }))
+    await waitFor(() => expect(screen.getByText('Menunggu media selesai disalin…')).toBeTruthy())
+    expect(registered).toHaveLength(0)
+
+    status = { status: 'ready', attemptId: 'att-9', kind: 'photo', previewUrl: '/m/1', media: [1, 2, 3].map((n) => ({ name: `${n}.jpg`, kind: 'photo', url: `/m/${n}` })) }
+    await waitFor(() => expect(registered).toHaveLength(1), { timeout: 4000 })
+    expect(registered[0]).toMatchObject({ attemptId: 'att-9', productIds: ['prod-1'], creationMethod: 'self_shoot' })
+    expect(starts).toBe(1)
+  })
+
   it('stops a schedule that would ship without an affiliate link, and still allows saving unscheduled', async () => {
     const calls: string[] = []
     global.fetch = vi.fn(async (input: RequestInfo | URL) => {
@@ -314,7 +353,7 @@ describe('Nomor 5 UI — Jalur Cepat Creator Space -> Siap Jadwal pada NewConten
 
     fireEvent.keyDown(screen.getByRole('button', { name: 'Jadwal' }), { key: 'Enter' })
     fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Simpan tanpa jadwal' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Simpan Register' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan ke Library' }))
     await waitFor(() => expect(calls.some((url) => url.includes('/register-content'))).toBe(true))
     expect(calls.some((url) => url.includes('/schedule-all'))).toBe(false)
   })

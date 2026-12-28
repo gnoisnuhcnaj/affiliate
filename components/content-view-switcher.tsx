@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import { Badge } from '@/components/reui/badge'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { PageFilters } from '@/components/page-filters'
 import { MobileNavigationTitle } from '@/components/mobile-navigation'
 import {
   MOBILE_FAILURE_OPEN_EVENT,
@@ -379,7 +380,7 @@ export function ContentViewSwitcher({
         <div
           role="tablist"
           aria-label="Tampilan Content"
-          className="flex flex-wrap items-center gap-1.5"
+          className="flex items-center gap-1.5 max-md:order-last max-md:w-full max-md:[&_svg]:hidden md:flex-wrap"
         >
           <Button
             type="button"
@@ -427,7 +428,7 @@ export function ContentViewSwitcher({
             onClick={() => setActiveTab('tiktok-cart')}
           >
             <ShoppingBagIcon className="size-3.5" aria-hidden="true" />
-            <span>Keranjang TikTok</span>
+            <span>Keranjang<span className="max-md:sr-only"> TikTok</span></span>
             {tiktokReadyCount > 0 && (
               <Badge
                 variant={activeTab === 'tiktok-cart' ? 'secondary' : 'warning-light'}
@@ -445,16 +446,20 @@ export function ContentViewSwitcher({
       {/* Row 2: Search & filter bar directly underneath for Galeri and Tabel views. */}
       {showingContentViews && (
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
+          <div className="relative max-md:min-w-0 max-md:flex-1">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Cari ID Content, produk..."
-              className="w-52 pl-9"
+              className="w-full pl-9 md:w-52"
             />
           </div>
-          <Select value={brandFilter} onValueChange={setBrandFilter}>
+          <PageFilters
+            compact
+            filters={[
+{ label: 'Brand', active: brandFilter !== 'all', control: (
+<Select value={brandFilter} onValueChange={setBrandFilter}>
             <SelectTrigger className="w-[124px]">
               <SelectValue placeholder="Brand" />
             </SelectTrigger>
@@ -467,7 +472,9 @@ export function ContentViewSwitcher({
               ))}
             </SelectContent>
           </Select>
-          <Select value={picFilter} onValueChange={setPicFilter}>
+) },
+{ label: 'PIC', active: picFilter !== 'all', control: (
+<Select value={picFilter} onValueChange={setPicFilter}>
             <SelectTrigger className="w-[124px]">
               <SelectValue placeholder="PIC" />
             </SelectTrigger>
@@ -480,7 +487,9 @@ export function ContentViewSwitcher({
               ))}
             </SelectContent>
           </Select>
-          <Select value={methodFilter} onValueChange={setMethodFilter}>
+) },
+{ label: 'Metode', active: methodFilter !== 'all', control: (
+<Select value={methodFilter} onValueChange={setMethodFilter}>
             <SelectTrigger className="w-[136px]">
               <SelectValue placeholder="Metode" />
             </SelectTrigger>
@@ -504,12 +513,10 @@ export function ContentViewSwitcher({
               )}
             </SelectContent>
           </Select>
-
-          {/* Tag filter (2026-10-07). Hidden entirely when no Content carries a
-              tag: an empty dropdown would offer a filter that can only ever
-              return nothing, and the row is tight enough without it. */}
-          {tagOptions.length > 0 && (
-            <Select value={tagFilter} onValueChange={setTagFilter}>
+) },
+              // An empty tag dropdown could only ever return nothing.
+              ...(tagOptions.length > 0 ? [{ label: 'Tag', active: tagFilter !== 'all', control: (
+<Select value={tagFilter} onValueChange={setTagFilter}>
               <SelectTrigger className="w-[150px]">
                 <SelectValue placeholder="Tag" />
               </SelectTrigger>
@@ -522,8 +529,9 @@ export function ContentViewSwitcher({
                 ))}
               </SelectContent>
             </Select>
-          )}
-          <Select value={statusFilter} onValueChange={(value) => setStatusFilter(value as 'all' | 'failed')}>
+) }] : []),
+{ label: 'Status', active: statusFilter !== 'all', control: (
+<Select value={statusFilter} onValueChange={(value) => setStatusFilter(value as 'all' | 'failed')}>
             <SelectTrigger className="w-[144px]">
               <SelectValue placeholder="Status unggah" />
             </SelectTrigger>
@@ -532,8 +540,13 @@ export function ContentViewSwitcher({
               <SelectItem value="failed">Gagal / Perlu cek ({failedCount})</SelectItem>
             </SelectContent>
           </Select>
+) },
+            ]}
+            onReset={resetFilters}
+            resultLabel={`${filtered.length} content`}
+          />
           {hasFilter && (
-            <Button variant="ghost" onClick={resetFilters}>
+            <Button variant="ghost" className="max-md:hidden" onClick={resetFilters}>
               Reset
             </Button>
           )}

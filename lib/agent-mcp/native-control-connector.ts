@@ -36,10 +36,12 @@ export async function selectNativeConnector(
       .where(and(eq(workspaceDevices.workspaceId, workspaceId), inArray(workspaceDevices.id, deviceIds)))
     if (devices.length !== deviceIds.length) throw new NativeConnectorUnavailableError('Delegated device outside workspace')
     const onlineDeviceIds = new Set(approved.filter(device => device.online).map(device => device.deviceId))
-    const onlineBridges = new Set(devices.filter(device => onlineDeviceIds.has(device.id)).map(device => device.bridgeId))
-    const candidateBridges = onlineBridges.size > 0 ? onlineBridges : new Set(devices.map(device => device.bridgeId))
-    if (candidateBridges.size !== 1) throw new NativeConnectorUnavailableError('Ambiguous delegated native connector session')
-    const [bridgeId] = [...candidateBridges]
+    const online = devices.filter(device => onlineDeviceIds.has(device.id))
+    const phonesPerBridge = new Map<string, number>()
+    for (const { bridgeId } of online.length > 0 ? online : devices) phonesPerBridge.set(bridgeId, (phonesPerBridge.get(bridgeId) ?? 0) + 1)
+    if (online.length === 0 && phonesPerBridge.size !== 1) throw new NativeConnectorUnavailableError('Ambiguous delegated native connector session')
+    // One chat drives one PC. With several on, take the one with the most phones, always the same one.
+    const [[bridgeId]] = [...phonesPerBridge].sort(([a, countA], [b, countB]) => countB - countA || a.localeCompare(b))
     const rows = await tx.select({
       id: nativeMobileSessions.id, workspaceId: nativeMobileSessions.workspaceId, bridgeId: nativeMobileSessions.bridgeId,
       generation: nativeMobileSessions.generation, catalogDigest: nativeMobileSessions.catalogDigest,

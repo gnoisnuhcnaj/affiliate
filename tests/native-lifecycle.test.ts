@@ -81,7 +81,11 @@ it('distinguishes 401 auth errors from 503 connector unavailable errors', async 
   expect((await handleNativeLifecycle(f.request('POST', f.init), f.options)).status).toBe(401)
 
   f.options.selectConnector.mockRejectedValueOnce(new NativeConnectorUnavailableError('offline'))
-  const offlineRes = await handleNativeLifecycle(f.request('POST', f.init), f.options)
+  const offlineRes = await handleNativeLifecycle(f.request('POST', f.init), { ...f.options, phonePatienceMs: 0 })
   expect(offlineRes.status).toBe(503)
   expect(await offlineRes.json()).toMatchObject({ jsonrpc: '2.0', id: 0, error: { code: -32000 } })
+
+  // Out of sight for a moment is not offline: the same request simply takes a little longer.
+  f.options.selectConnector.mockRejectedValueOnce(new NativeConnectorUnavailableError('gone for a second'))
+  expect((await handleNativeLifecycle(f.request('POST', f.init), { ...f.options, phonePatienceMs: 100 })).status).toBe(200)
 })

@@ -26,6 +26,8 @@ export type AgentGrantRow = {
   expiresAt: string
   /** Also reads the website data; absent where that cannot be given. */
   websiteData?: boolean
+  /** Also covers phones that are added later. */
+  allPhones?: boolean
 }
 
 export function AgentGrantList({

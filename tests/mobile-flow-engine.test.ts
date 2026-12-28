@@ -281,7 +281,7 @@ describe('upload flow', () => {
     { text: 'Tambah', id: 'cocok', at: [900, 1020] },
   ]
 
-  function prepare(input: { steps?: MobileFlowStep[]; productNames?: string[]; typed?: string } = {}) {
+  function prepare(input: { steps?: MobileFlowStep[]; productNames?: string[]; typed?: string; ignoresFirstCaption?: boolean } = {}) {
     const caption = 'Lip tint tahan seharian ✨ #ootd'
     const phone = createFakePhone({
       start: 'video',
@@ -302,7 +302,16 @@ describe('upload flow', () => {
       },
     })
     const seen: string[] = []
-    const run = createUploadFlowPreparer(phone.invoke, { stepDelayMs: 0, findTimeoutMs: 0 })
+    let ignored = !input.ignoresFirstCaption
+    const invoke: typeof phone.invoke = async (serial, tool, args, signal) => {
+      if (!ignored && tool === 'mobile_type_keys' && args.text === caption) {
+        ignored = true
+        phone.calls.push({ tool, args })
+        return { content: [] }
+      }
+      return phone.invoke(serial, tool, args, signal)
+    }
+    const run = createUploadFlowPreparer(invoke, { stepDelayMs: 0, findTimeoutMs: 0 })
     const result = run(
       {
         platform: 'shopee', deviceName: 'HP 1', deviceSerial: 'HP1', caption,
@@ -321,6 +330,17 @@ describe('upload flow', () => {
     expect(publishButton).toMatchObject({ text: 'Posting' })
     expect(phone.current).toBe('filled')
     expect(phone.tapped).toEqual(['Buat Video', 'com.shopee.id:id/iv_picture', 'Tambah Produk', 'Lip Tint Velvet', 'cocok', `${COMPOSER}/et_caption`])
+  })
+
+  it('types the caption again when the page was not ready, but never twice in a row', async () => {
+    const typed = (phone: ReturnType<typeof createFakePhone>) => phone.calls.filter(({ tool, args }) => tool === 'mobile_type_keys' && String(args.text).startsWith('Lip tint tahan')).length
+    const once = prepare()
+    expect((await once.result).outcome.ok).toBe(true)
+    expect(typed(once.phone)).toBe(1)
+
+    const late = prepare({ ignoresFirstCaption: true })
+    expect((await late.result).outcome.ok).toBe(true)
+    expect(typed(late.phone)).toBe(2)
   })
 
   it('repeats the product steps for every product', async () => {

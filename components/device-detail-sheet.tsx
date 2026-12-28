@@ -951,7 +951,7 @@ export function DeviceDetailSheet({
                     />
                     {isLive ? (
                       <ConnectedSyncText
-                        syncLabel={syncLabel}
+                        syncLabel={formatRelativeSyncedLabel(device.lastSeenAt, now)}
                         isSyncing={checking || isCheckQueued}
                         align="start"
                       />
@@ -1522,7 +1522,7 @@ export function DeviceDetailSheet({
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-4 px-4 py-3">
-                  <span className="text-muted-foreground">Sinkronisasi Terakhir</span>
+                  <span className="text-muted-foreground">Akun Terakhir Dicek</span>
                   <span className="font-medium text-foreground tabular-nums">
                     {formatWibTimestamp(lastSyncedIso)}
                   </span>

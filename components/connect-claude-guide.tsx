@@ -135,7 +135,7 @@ export function ConnectClaudeGuide({
         <div className="flex flex-col gap-1">
           <h3 className="text-lg font-semibold tracking-tight">{connected.clientName} terhubung</h3>
           <Hint>
-            Sekarang bisa menggerakkan {connected.deviceNames.join(', ')}
+            Sekarang bisa menggerakkan {connected.allPhones ? 'semua HP Anda' : connected.deviceNames.join(', ')}
             {connected.websiteData && ' dan membaca data website'}. Coba kabari di obrolan Claude: &ldquo;cek HP
             saya&rdquo;.
           </Hint>

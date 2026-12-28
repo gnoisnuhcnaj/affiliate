@@ -232,6 +232,15 @@ export interface DiscussionNotification { messageId: string; submissionId: strin
 export interface DiscussionReply { id: string; body: string; authorName: string }
 export type DiscussionStatusEvent = { status: 'need_review'; kind: 'submitted' | 'revised' } | { status: 'approved' | 'rejected'; reason: string | null }
 export interface DiscussionMessage { statusEvent?: DiscussionStatusEvent | null; attachment?: DiscussionFrameAttachment | null; ordinal?: number; reviewEventId: string | null; isOwn: boolean; replyTo: DiscussionReply | null; id: string; body: string; authorName: string; authorKind: string; createdAt: string; sourceRevisionId: string; sequence: number }
+/**
+ * Public Drive thumbnail for a file shared via link. A cross-origin Drive
+ * iframe cannot be read as pixels, so this is the base image for frame
+ * attachments of Drive-backed media (video poster frame or the photo itself).
+ */
+export function driveThumbnailUrl(fileId: string, width = 1000): string {
+  return `https://drive.google.com/thumbnail?id=${encodeURIComponent(fileId)}&sz=w${width}`
+}
+
 export function drivePreviewUrl(value: string): string { return canonicalDriveFileUrl(value).replace(/\/view$/, '/preview') }
 
 export const CREATOR_SPACE_STATUS_LABELS = { need_review: 'Review', approved: 'Approve', rejected: 'Revise' } as const

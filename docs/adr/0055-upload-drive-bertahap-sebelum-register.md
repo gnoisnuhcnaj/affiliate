@@ -9,6 +9,8 @@ ADR-0056 memperluas tahap Simpan Register dengan reservasi kode dan CopyObject d
 
 ADR-0065 (2026-11-09) memperluas dukungan ke folder carousel campuran: khusus folder baru, media disalin saat submit dan preview memakai endpoint owner/staff-gated; Add to Library memakai snapshot versi tersebut. Batas satu file dan transfer baru setelah Approve di bawah tetap berlaku untuk file tunggal/legacy, bukan folder baru.
 
+ADR-0108 (2026-12-28) menghapus tombol Mulai Upload: penyalinan dimulai sendiri saat form dibuka. Dua tahap di server tidak berubah.
+
 ## Context
 Add to Library sebelumnya men-download Drive, mengunggah media dan membuat Content pada satu submit (ADR-0043). User meminta Mulai Upload di preview pane, preview file storage, lalu registrasi terpisah. User memilih media ready tetap disimpan saat form ditutup.
 
