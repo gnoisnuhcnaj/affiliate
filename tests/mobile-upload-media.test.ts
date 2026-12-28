@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { access, mkdir, mkdtemp, readFile, rm, utimes } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readFile, rm, utimes, readdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { and, eq } from 'drizzle-orm'
@@ -389,6 +389,64 @@ describe('Windows Connector mobile media staging and ADB push pipeline', () => {
     ])
   })
 
+  it('survives a short internet hiccup and downloads a file only once for several apps', async () => {
+    const db = await createTestDb()
+    const { tokenA, queueId, photoKey, videoKey, serialA } = await seedBridgeAndScheduledCarousel(db)
+    const stagingRoot = await mkdtemp(path.join(tmpdir(), 'livou-hiccup-'))
+    const cacheRoot = await mkdtemp(path.join(tmpdir(), 'livou-cache-'))
+    tempDirs.push(stagingRoot, cacheRoot)
+    const files: Record<string, Buffer> = { [photoKey]: Buffer.from('photo-bytes'), [videoKey]: Buffer.from('video-bytes-longer') }
+    const reads: string[] = []
+    const requests: string[] = []
+    let hiccups: (Error | number)[] = [new TypeError('fetch failed'), 502]
+    const pushed = new Map<string, Buffer>()
+    const stager = createMobileMediaStager({
+      origin: 'https://affiliate.livougroup.com',
+      credential: tokenA,
+      stagingRoot,
+      cacheRoot,
+      retryDelaysMs: [1, 1, 1],
+      runAdb: async (args) => {
+        if (args[2] === 'get-state') return { stdout: 'device', stderr: '' }
+        if (args[2] === 'push') pushed.set(args[4], await readFile(args[3]))
+        return { stdout: args[3] === 'stat' ? String(pushed.get(args[6])?.byteLength) : '', stderr: '' }
+      },
+      fetch: async (input, init) => {
+        requests.push(String(input))
+        const hiccup = hiccups.shift()
+        if (hiccup instanceof Error) throw hiccup
+        if (hiccup) return new Response('sebentar', { status: hiccup })
+        return handleMobileUploadMediaRequest(new Request(String(input), init), {
+          db,
+          storageConfigured: () => true,
+          readStream: async (key) => {
+            reads.push(key)
+            return bytesStream(files[key], key === photoKey ? 'image/jpeg' : 'video/mp4')
+          },
+        })
+      },
+    })
+    const stage = (jobId: string) => stager.stageJobMediaToDevice({ jobId, queueId, expectedSerial: serialA })
+
+    const first = await stage('job_tiktok')
+    await first.cleanup()
+    const second = await stage('job_shopee')
+    expect(reads).toEqual([photoKey, videoKey])
+    expect(second.items.map((item) => pushed.get(item.remotePath)?.toString())).toEqual(['photo-bytes', 'video-bytes-longer'])
+
+    // A file damaged on disk is noticed and fetched again.
+    for (const name of await readdir(cacheRoot)) await writeFile(path.join(cacheRoot, name), 'rusak')
+    const third = await stage('job_instagram')
+    expect(reads).toHaveLength(4)
+    expect(third.items.map((item) => pushed.get(item.remotePath)?.toString())).toEqual(['photo-bytes', 'video-bytes-longer'])
+
+    // A refusal is an answer, not a hiccup.
+    requests.length = 0
+    hiccups = [403]
+    await expect(stage('job_ditolak')).rejects.toThrow('HTTP 403')
+    expect(requests).toHaveLength(1)
+  })
+
   it('rolls back both local temp and remote /sdcard folder when download is truncated or remote stat mismatches', async () => {
     const db = await createTestDb()
     const { tokenA, queueId, photoKey, videoKey, serialA } = await seedBridgeAndScheduledCarousel(db)
@@ -411,6 +469,7 @@ describe('Windows Connector mobile media staging and ADB push pipeline', () => {
       stagingRoot,
       runAdb: adbSpy,
       fetch: truncatedFetch,
+      retryDelaysMs: [],
     })
 
     await expect(
