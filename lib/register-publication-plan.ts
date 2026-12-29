@@ -3,6 +3,7 @@ import {
   isMobileMcpPlatform,
   lookupDeviceSlot,
   type AccountDeviceSlotSummary,
+  photoPhoneKey,
 } from './device-slot-types'
 
 /** Account page order: Facebook and Threads hang under Instagram, their cross-post source. */
@@ -76,12 +77,15 @@ export function planRegisterPlatforms({
   crossPost,
   excluded,
   carousel,
+  photoPhones = new Set(),
 }: {
   accounts: readonly RegisterAccount[]
   deviceSlots: Record<string, AccountDeviceSlotSummary>
   crossPost: CrossPostSetting | undefined
   excluded: ReadonlySet<RegisterPlatform>
   carousel: boolean
+  /** Phones that learned to upload several photos, as `photoPhoneKey`. */
+  photoPhones?: ReadonlySet<string>
 }): RegisterPlatformPlan[] {
   const find = (platform: RegisterPlatform) =>
     accounts.find((entry) => entry.platform.trim().toLowerCase() === platform)
@@ -94,9 +98,9 @@ export function planRegisterPlatforms({
       if (carousel && crossPostsTo(crossPost, platform) && find('instagram')) return 'carousel'
       return account.bufferReady ? null : 'not_connected'
     }
-    if (carousel) return 'carousel'
-    if (platform === 'shopee' && account.tiktokCartStatus !== 'ready') return 'cart_missing'
     const slot = lookupDeviceSlot(deviceSlots, account)
+    if (carousel && !(slot && photoPhones.has(photoPhoneKey(slot.deviceId, platform)))) return 'carousel'
+    if (platform === 'shopee' && account.tiktokCartStatus !== 'ready') return 'cart_missing'
     if (!slot) return 'no_device'
     return getBrokenDeviceSlotIssue(slot, platform) ? 'device_issue' : null
   }

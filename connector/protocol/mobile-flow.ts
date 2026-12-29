@@ -13,9 +13,23 @@ import {
  * the connector without any AI call. Free-form scripts are deliberately not representable.
  */
 
-export const MOBILE_FLOW_KINDS = ['read_metrics', 'upload_post'] as const
+export const MOBILE_FLOW_KINDS = ['read_metrics', 'upload_post', 'upload_photos'] as const
 export type MobileFlowKind = (typeof MOBILE_FLOW_KINDS)[number]
 export const mobileFlowKindSchema = z.enum(MOBILE_FLOW_KINDS)
+
+/** Apps show other screens for photos than for a video, so each has steps of its own (ADR-0109). */
+export const UPLOAD_FLOW_KINDS = ['upload_post', 'upload_photos'] as const
+export type UploadFlowKind = (typeof UPLOAD_FLOW_KINDS)[number]
+
+export function isUploadKind(kind: string): kind is UploadFlowKind {
+  return (UPLOAD_FLOW_KINDS as readonly string[]).includes(kind)
+}
+
+/** The kind of steps that can upload these files, or null for a mix of photos and videos. */
+export function uploadKindFor(media: readonly ('photo' | 'video')[]): UploadFlowKind | null {
+  if (media.length === 1 && media[0] === 'video') return 'upload_post'
+  return media.length > 0 && media.every((kind) => kind === 'photo') ? 'upload_photos' : null
+}
 
 /** Which platform/kind pairs can run from a stored flow. Everything else uses built-in code. */
 export const MOBILE_FLOW_TARGETS: readonly { platform: CalibrationPlatform; kind: MobileFlowKind }[] = [
@@ -24,6 +38,8 @@ export const MOBILE_FLOW_TARGETS: readonly { platform: CalibrationPlatform; kind
   { platform: 'tiktok', kind: 'upload_post' },
   { platform: 'instagram', kind: 'upload_post' },
   { platform: 'facebook', kind: 'upload_post' },
+  { platform: 'tiktok', kind: 'upload_photos' },
+  { platform: 'instagram', kind: 'upload_photos' },
 ]
 
 /**
@@ -75,6 +91,16 @@ export const mobileFlowActionSchema = z.discriminatedUnion('do', [
   }),
   /** Picks the video the connector just copied to the gallery. */
   z.strictObject({ do: z.literal('pick_media'), target: locatorSchema.optional() }),
+  /**
+   * Picks every photo the connector just copied, in order; they are the newest in the gallery.
+   * The target is what to press on one tile, and every tile has it.
+   */
+  z.strictObject({
+    do: z.literal('pick_photos'),
+    target: locatorSchema,
+    /** The app already picked the newest photo by itself; pressing it again would drop it. */
+    firstPicked: z.boolean().optional(),
+  }),
   /** The text itself always comes from the scheduled Content, never from the flow. */
   z.strictObject({ do: z.literal('type_caption'), target: locatorSchema }),
   z.strictObject({ do: z.literal('type_product'), target: locatorSchema }),
@@ -91,6 +117,7 @@ const ALLOWED_ACTIONS: Record<MobileFlowKind, readonly MobileFlowAction['do'][]>
   read_metrics: [...NAVIGATION_ACTIONS, 'open_app', 'open_post', 'open_profile', 'tap_post', 'read'],
   // No open_app: the connector itself opens the app on the right account before step one.
   upload_post: [...NAVIGATION_ACTIONS, 'pick_media', 'type_caption', 'type_product', 'tap_product', 'publish'],
+  upload_photos: [...NAVIGATION_ACTIONS, 'pick_photos', 'type_caption', 'publish'],
 }
 
 export const mobileFlowStepSchema = z.strictObject({
@@ -104,6 +131,10 @@ export const mobileFlowStepSchema = z.strictObject({
 
 export type MobileFlowStep = z.infer<typeof mobileFlowStepSchema>
 
+// Uploading needs "Simpan", "Upload" and "Edit" on the way; what goes public stays blocked.
+const UPLOAD_BLOCKED_TAPS =
+  /\b(?:post|posting|terbitkan|tayangkan|publish|bagikan|share|(?:unggah|upload) sekarang|(?:mulai|go) live|your story|(?:cerita|story) (?:anda|kamu)|kirim|send|hapus|delete|remove|beli|checkout|bayar|pay|ikuti|follow|like|suka|keluar|log ?out|laporkan|report|blokir|block|transfer|tarik saldo|withdraw|voucher|klaim|claim)\b/i
+
 /**
  * Controls a flow must never touch. Checked when a flow is saved (against its locators), again
  * right before every tap (against the element found on the real screen), and on every tap an
@@ -112,9 +143,8 @@ export type MobileFlowStep = z.infer<typeof mobileFlowStepSchema>
 const BLOCKED_TAP_PATTERNS: Record<MobileFlowKind, RegExp> = {
   read_metrics:
     /\b(?:posting|terbitkan|publish|unggah|upload|hapus|delete|remove|kirim|send|beli|checkout|bayar|pay|ikuti|follow|like|suka|simpan|save|keluar|log ?out|laporkan|report|blokir|block|edit|ubah|transfer|tarik saldo|withdraw|voucher|klaim|claim)\b/i,
-  // Uploading needs "Simpan", "Upload" and "Edit" on the way; what goes public stays blocked.
-  upload_post:
-    /\b(?:post|posting|terbitkan|tayangkan|publish|bagikan|share|(?:unggah|upload) sekarang|(?:mulai|go) live|your story|(?:cerita|story) (?:anda|kamu)|kirim|send|hapus|delete|remove|beli|checkout|bayar|pay|ikuti|follow|like|suka|keluar|log ?out|laporkan|report|blokir|block|transfer|tarik saldo|withdraw|voucher|klaim|claim)\b/i,
+  upload_post: UPLOAD_BLOCKED_TAPS,
+  upload_photos: UPLOAD_BLOCKED_TAPS,
 }
 
 /** Splits `btn_likeVideo` into words so resource ids hit the same word-boundary rules as labels. */
@@ -139,6 +169,7 @@ export function resourceIdName(identifier: string): string {
 export const FLOW_KIND_LABELS: Record<MobileFlowKind, string> = {
   read_metrics: 'baca performa',
   upload_post: 'upload',
+  upload_photos: 'upload foto',
 }
 
 type StepRule = (steps: readonly MobileFlowStep[], fail: (message: string, index?: number) => void) => void
@@ -165,11 +196,13 @@ const checkReadSteps: StepRule = (steps, fail) => {
   if (!hasRequiredRead) fail('Minimal satu angka wajib dibaca (langkah read tanpa optional)')
 }
 
-const checkUploadSteps: StepRule = (steps, fail) => {
+const checkUploadSteps =
+  (pick: 'pick_media' | 'pick_photos', media: string): StepRule =>
+  (steps, fail) => {
   const positions = (name: MobileFlowAction['do']) =>
     steps.flatMap((step, index) => (step.action.do === name ? [index] : []))
   const required: [MobileFlowAction['do'], string][] = [
-    ['pick_media', 'memilih video (pick_media)'],
+    [pick, `memilih ${media} (${pick})`],
     ['type_caption', 'mengisi caption (type_caption)'],
     ['publish', 'menunjuk tombol Posting (publish)'],
   ]
@@ -181,10 +214,10 @@ const checkUploadSteps: StepRule = (steps, fail) => {
       if (steps[index].each) fail(`Langkah ${label} tidak boleh diulang per produk`, index)
     }
   }
-  const [media] = positions('pick_media')
+  const [picked] = positions(pick)
   const [caption] = positions('type_caption')
-  if (media !== undefined && caption !== undefined && caption < media) {
-    fail('Video harus dipilih sebelum caption diisi', caption)
+  if (picked !== undefined && caption !== undefined && caption < picked) {
+    fail(`${media === 'foto' ? 'Foto' : 'Video'} harus dipilih sebelum caption diisi`, caption)
   }
   const [publish] = positions('publish')
   if (publish !== undefined && publish !== steps.length - 1) {
@@ -206,7 +239,8 @@ const checkUploadSteps: StepRule = (steps, fail) => {
 
 const STEP_RULES: Record<MobileFlowKind, StepRule> = {
   read_metrics: checkReadSteps,
-  upload_post: checkUploadSteps,
+  upload_post: checkUploadSteps('pick_media', 'video'),
+  upload_photos: checkUploadSteps('pick_photos', 'foto'),
 }
 
 function stepsSchemaFor(kind: MobileFlowKind) {
@@ -240,6 +274,7 @@ function stepsSchemaFor(kind: MobileFlowKind) {
 export const mobileFlowStepsSchemas: Record<MobileFlowKind, ReturnType<typeof stepsSchemaFor>> = {
   read_metrics: stepsSchemaFor('read_metrics'),
   upload_post: stepsSchemaFor('upload_post'),
+  upload_photos: stepsSchemaFor('upload_photos'),
 }
 
 /** The post a run works on. Resolved by the server; flows only refer to it by action name. */
@@ -343,10 +378,19 @@ export const claimedUploadTestSchema = z.strictObject({
   upload: mobileFlowUploadSchema,
 })
 
-export const claimedFlowRunSchema = z.discriminatedUnion('kind', [claimedReadRunSchema, claimedUploadTestSchema])
+export const claimedPhotoTestSchema = claimedUploadTestSchema.extend({
+  kind: z.literal('upload_photos'),
+  steps: mobileFlowStepsSchemas.upload_photos,
+})
+
+export const claimedFlowRunSchema = z.discriminatedUnion('kind', [
+  claimedReadRunSchema,
+  claimedUploadTestSchema,
+  claimedPhotoTestSchema,
+])
 
 export type ClaimedReadRun = z.infer<typeof claimedReadRunSchema>
-export type ClaimedUploadTest = z.infer<typeof claimedUploadTestSchema>
+export type ClaimedUploadTest = z.infer<typeof claimedUploadTestSchema> | z.infer<typeof claimedPhotoTestSchema>
 export type ClaimedFlowRun = z.infer<typeof claimedFlowRunSchema>
 
 /** Copies an example video to the phone, so an agent has something to practise with. */
@@ -431,7 +475,7 @@ export type DueFlowWork = z.infer<typeof pollDueFlowRunsResponseSchema>
 export const uploadFlowSchema = z.strictObject({
   runId: runIdSchema,
   claimToken: claimTokenSchema,
-  steps: mobileFlowStepsSchemas.upload_post,
+  steps: z.union([mobileFlowStepsSchemas.upload_post, mobileFlowStepsSchemas.upload_photos]),
 })
 export type ActiveUploadFlow = z.infer<typeof uploadFlowSchema>
 export const getUploadFlowResponseSchema = z.strictObject({ flow: uploadFlowSchema.nullable() })

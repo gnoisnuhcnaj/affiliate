@@ -2,7 +2,7 @@ import 'server-only'
 import { and, desc, eq, isNotNull, isNull, ne, sql } from 'drizzle-orm'
 import type { DbConnection } from '@/db'
 import { mobileFlows } from '@/db/schema'
-import type { MobileFlowAction, MobileFlowStep } from '@/connector/protocol/mobile-flow'
+import { isUploadKind, type MobileFlowAction, type MobileFlowStep } from '@/connector/protocol/mobile-flow'
 import type { MobileMcpPlatform } from './device-slot-types'
 import type { FlowScope } from './mobile-flows'
 
@@ -307,8 +307,66 @@ const SUGGESTED_UPLOAD_STEPS: Record<MobileMcpPlatform, readonly MobileFlowStep[
   ],
 }
 
+/** Photos take another way through the same apps; no phone has walked it yet (ADR-0109). */
+const SUGGESTED_PHOTO_STEPS: Partial<Record<MobileMcpPlatform, readonly MobileFlowStep[]>> = {
+  tiktok: [
+    ...SUGGESTED_UPLOAD_STEPS.tiktok.filter((step) => step.id === 'buat-video' || step.id === 'buka-galeri'),
+    { id: 'tab-foto', title: 'Pilih tab Foto', action: { do: 'tap', target: ['exact:Photos', 'exact:Foto', 'exact:Photo'] } },
+    {
+      id: 'pilih-banyak',
+      title: 'Nyalakan pilih beberapa',
+      optional: true,
+      action: { do: 'tap', target: ['exact:Select multiple', 'exact:Pilih beberapa', 'exact:Pilih banyak'] },
+    },
+    {
+      id: 'pilih-foto',
+      title: 'Pilih foto berurutan',
+      action: { do: 'pick_photos', target: ['com.ss.android.ugc.trill:id/k45', 'com.ss.android.ugc.trill:id/p29'] },
+    },
+    ...SUGGESTED_UPLOAD_STEPS.tiktok.filter((step) =>
+      ['lanjut-galeri', 'tunggu-edit', 'lanjut-edit', 'isi-caption', 'tutup-keyboard', 'siap-posting'].includes(step.id),
+    ),
+  ],
+  instagram: [
+    ...SUGGESTED_UPLOAD_STEPS.instagram.filter((step) => step.id === 'buat-reel').map((step) => ({ ...step, id: 'buat-postingan' })),
+    {
+      id: 'mode-postingan',
+      title: 'Pilih Postingan bila ada',
+      optional: true,
+      action: { do: 'tap', target: ['com.instagram.android:id/cam_dest_feed', 'exact:POSTINGAN', 'exact:Postingan'] },
+    },
+    {
+      id: 'pilih-banyak',
+      title: 'Nyalakan pilih beberapa',
+      action: {
+        do: 'tap',
+        target: ['com.instagram.android:id/multi_select_slide_button_alt', 'exact:Pilih beberapa', 'exact:Select multiple', 'exact:Select'],
+      },
+    },
+    {
+      id: 'pilih-foto',
+      title: 'Pilih foto berurutan',
+      action: { do: 'pick_photos', target: ['com.instagram.android:id/gallery_grid_item_thumbnail'], firstPicked: true },
+    },
+    {
+      id: 'lanjut-galeri',
+      title: 'Lanjut dari galeri',
+      action: { do: 'tap', target: ['com.instagram.android:id/next_button_textview', 'exact:Berikutnya', 'exact:Selanjutnya', 'exact:Next'] },
+    },
+    {
+      id: 'lanjut-edit',
+      title: 'Lanjut dari edit foto',
+      action: { do: 'tap', target: ['com.instagram.android:id/next_button_textview', 'exact:Berikutnya', 'exact:Selanjutnya', 'exact:Next'] },
+    },
+    ...SUGGESTED_UPLOAD_STEPS.instagram.filter((step) =>
+      ['tutup-tips', 'isi-caption', 'tutup-keyboard', 'siap-posting'].includes(step.id),
+    ),
+  ],
+}
+
 /** Resource IDs come first because they ignore the app language; labels survive an app update. */
 export function suggestedSteps(scope: Pick<FlowScope, 'platform' | 'kind'>): readonly MobileFlowStep[] {
+  if (scope.kind === 'upload_photos') return SUGGESTED_PHOTO_STEPS[scope.platform] ?? []
   return scope.kind === 'upload_post' ? SUGGESTED_UPLOAD_STEPS[scope.platform] : SUGGESTED_READ_STEPS
 }
 
@@ -377,6 +435,6 @@ export async function bestKnownSteps(
   const [best, ...others] = proven.map((flow) => flow.steps)
   const steps = best && withKnownTargets(best, [suggestion, ...others])
   return steps
-    ? { basedOn: 'other_phone', steps: scope.kind === 'upload_post' ? withOptionalSteps(steps, suggestion) : steps }
+    ? { basedOn: 'other_phone', steps: isUploadKind(scope.kind) ? withOptionalSteps(steps, suggestion) : steps }
     : { basedOn: 'suggestion', steps: suggestion }
 }

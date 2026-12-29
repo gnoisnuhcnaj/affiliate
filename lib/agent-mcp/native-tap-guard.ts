@@ -9,7 +9,7 @@ import {
   parseScreenElements,
   type ScreenElement,
 } from '@/connector/core/mobile-platform-uploader'
-import { findBlockedTapWord, resourceIdName, type MobileFlowKind } from '@/connector/protocol/mobile-flow'
+import { findBlockedTapWord, isUploadKind, resourceIdName, type MobileFlowKind } from '@/connector/protocol/mobile-flow'
 import type { MobileMcpPlatform } from '@/lib/device-slot-types'
 import { LEARNING_IDLE_MS } from '@/lib/mobile-flows'
 
@@ -86,7 +86,7 @@ export function createLearningTapGuard(options: { appDb: DbConnection; workspace
     const elements = parseScreenElements(extractResultText(screen))
     const kind = lesson.kind as MobileFlowKind
     const publishButton =
-      kind === 'upload_post' ? findPublishButton(elements, lesson.platform as MobileMcpPlatform) : null
+      isUploadKind(kind) ? findPublishButton(elements, lesson.platform as MobileMcpPlatform) : null
     for (const element of elementsUnderTap(elements, args)) {
       const blocked = findBlockedTapWord(kind, element.text, element.label, resourceIdName(element.identifier))
       if (blocked || element === publishButton) {

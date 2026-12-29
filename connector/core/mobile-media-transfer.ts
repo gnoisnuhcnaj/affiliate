@@ -503,8 +503,11 @@ export function createMobileMediaStager(options: {
       })
 
       const stagedItems: StagedMediaItem[] = []
-      for (const file of downloaded) {
+      // Galleries list the newest file first, so the first slide is copied last.
+      for (const file of [...downloaded].reverse()) {
         externalSignal?.throwIfAborted()
+        // Their clock counts in seconds; two files in the same one would swap places at random.
+        if (stagedItems.length > 0) await wait(1_000 - (Date.now() % 1_000), undefined, { signal: externalSignal })
         const remotePath = deviceMediaFilePath(safeJobId, file.fileName)
         await runAdb(['-s', serial, 'push', file.localPath, remotePath], {
           timeoutMs: 180_000,
@@ -597,7 +600,7 @@ export function createMobileMediaStager(options: {
           { timeoutMs: 15_000, signal: externalSignal },
         ).catch(() => {})
 
-        stagedItems.push({ ...file, remotePath })
+        stagedItems.unshift({ ...file, remotePath })
       }
 
       return {

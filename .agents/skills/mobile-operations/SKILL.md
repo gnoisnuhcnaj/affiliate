@@ -115,7 +115,7 @@ When an office Android phone fails to find a button (for example after a TikTok,
 
 ## 8. Teaching a Phone Flow (ADR-0097)
 
-Section 7 repairs a *selector* inside a built-in script. A **phone flow** is a whole step list that you find once and the office connector then replays without any AI. Available today: `upload_post` on Shopee, TikTok, Instagram and Facebook (fill in a video post up to the publish button) and `read_metrics` on Shopee (read views and engagement of a published post).
+Section 7 repairs a *selector* inside a built-in script. A **phone flow** is a whole step list that you find once and the office connector then replays without any AI. Available today: `upload_photos` on TikTok and Instagram (one photo or a carousel, ADR-0109); `upload_post` on Shopee, TikTok, Instagram and Facebook (fill in a video post up to the publish button) and `read_metrics` on Shopee (read views and engagement of a published post).
 
 **Let the phone try first (ADR-0106).** The connector already knows steps that passed on other phones, so most phones, new models included, need no agent at all.
 
@@ -136,6 +136,8 @@ Section 7 repairs a *selector* inside a built-in script. A **phone flow** is a w
 4. **Stuck?** `livou_report_phone_flow_step({ runId, giveUp: true, message })` closes the session with a reason.
 
 Reading flows only navigate and read. Steps that would like, follow, comment, buy, edit, or delete are rejected when saved and again on the phone.
+
+For `upload_photos` (ADR-0109), on top of the rules below: open the tab with photos only, turn on selecting several, then use one `pick_photos` step. Its target is what to press on a single tile, such as the selection circle, and must match every tile. Set `firstPicked: true` when the app picked the newest photo by itself. Check the slide order on the last screen.
 
 For `upload_post` (ADR-0098):
 - Wait until `livou_get_phone_flows` shows `run.mediaReady: true`; the connector is copying the example video to the gallery.

@@ -658,6 +658,8 @@ describe('end-to-end live calibration via /api/agent-mcp/native & connector poll
           { platform: 'tiktok', kind: 'upload_post', versions: [], run: null },
           { platform: 'instagram', kind: 'upload_post', versions: [], run: null },
           { platform: 'facebook', kind: 'upload_post', versions: [], run: null },
+          { platform: 'tiktok', kind: 'upload_photos', versions: [], run: null },
+          { platform: 'instagram', kind: 'upload_photos', versions: [], run: null },
         ],
       })
       expect(await flowsOf('PRIVATEHP')).toMatchObject({

@@ -9,6 +9,9 @@ export function isMobileMcpPlatform(platform: string): platform is MobileMcpPlat
   return (MOBILE_MCP_PLATFORMS as readonly string[]).includes(platform)
 }
 
+/** One phone and app that may upload photos and carousels by itself. */
+export const photoPhoneKey = (deviceId: string, platform: string): string => `${deviceId}:${platform}`
+
 export const DEVICE_PLATFORM_SESSION_STATUSES = [
   'unchecked',
   'verified',

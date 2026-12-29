@@ -923,7 +923,7 @@ export function createMultiDeviceUploadScheduler(options: {
             }
           : {}),
       }
-      if (run.kind === 'upload_post') await completeFlowRun(run, await rehearseUpload(run, hooks))
+      if (run.kind !== 'read_metrics') await completeFlowRun(run, await rehearseUpload(run, hooks))
       else if (flowRunner) await completeFlowRun(run, await flowRunner(run, hooks))
     } finally {
       inFlightBySerial.delete(run.deviceSerial)

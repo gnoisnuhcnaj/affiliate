@@ -17,7 +17,7 @@ import type {
   DevicePlatformCheckResult,
   SyncedPostMetrics,
 } from '../protocol/mobile-upload-jobs'
-import { flowNeedsProducts, type MobileFlowStep } from '../protocol/mobile-flow'
+import { flowNeedsProducts, uploadKindFor, type MobileFlowStep } from '../protocol/mobile-flow'
 import type { FlowStepListener, MobileFlowOutcome } from './mobile-flow-engine'
 import type { StagedJobMedia } from './mobile-media-transfer'
 import type { AuthorizeNativeMobileCall } from './mobile-mcp-native'
@@ -284,7 +284,8 @@ export interface UploadFlowSession {
 
 export type UploadFlowPreparer = (
   job: ClaimedMobileUploadJob,
-  mediaFileName: string,
+  /** In the order they have to appear in the post. */
+  mediaFileNames: readonly string[],
   session: UploadFlowSession,
   signal?: AbortSignal,
 ) => Promise<{
@@ -340,6 +341,27 @@ export function createSerializedMobileToolTransport(
     } finally {
       release()
     }
+  }
+}
+
+/**
+ * Launching an app can report success while the phone stays on its home screen (seen on a Galaxy S22
+ * with Shopee). Everything after it would then look for the app's buttons between the icons.
+ */
+export function confirmAppLaunches(invokeTool: MobileToolInvoker, waitMs = 1500): MobileToolInvoker {
+  return async (serial, toolName, args, signal) => {
+    const launched = await invokeTool(serial, toolName, args, signal)
+    const packageName = typeof args.packageName === 'string' ? args.packageName : ''
+    if (toolName !== 'mobile_launch_app' || launched.isError || !packageName) return launched
+    for (let look = 0; look < 2; look += 1) {
+      await delay(waitMs, signal)
+      const front = await invokeTool(serial, 'mobile_get_foreground_app', {}, signal).catch(() => null)
+      signal?.throwIfAborted()
+      // Only the home screen proves that nothing opened; a login or permission page is the app's own doing.
+      const text = front && !front.isError ? extractResultText(front) : ''
+      if (!/launcher|\.home\b/i.test(text) || text.includes(packageName)) return launched
+    }
+    return invokeTool(serial, toolName, args, signal)
   }
 }
 
@@ -2790,14 +2812,14 @@ export function createDefaultMobileMcpUploadDriver(
       const canUseFlow =
         options?.prepareUploadWithFlow !== undefined &&
         (job.jobKind ?? 'content_upload') === 'content_upload' &&
-        staged.items.length === 1 &&
-        staged.items[0].kind === 'video'
+        uploadKindFor(staged.items.map((item) => item.kind)) ===
+          (flow?.steps.some((step) => step.action.do === 'pick_photos') ? 'upload_photos' : 'upload_post')
       if (flow?.rehearsal && !canUseFlow) {
         // Checked first: every path below this line may publish for real.
         return {
           outcome: 'failed',
           failureCode: 'rehearsal_not_possible',
-          failureMessage: 'Alur ini hanya bisa diuji dengan satu video',
+          failureMessage: 'Langkah ini tidak cocok dengan media kontennya',
         }
       }
       if (job.jobKind === 'tiktok_cart') {
@@ -3203,12 +3225,12 @@ export function createDefaultMobileMcpUploadDriver(
           failureMessage: 'Tidak ada file media yang siap diunggah ke perangkat HP',
         }
       }
-      if (staged.items.length > 1) {
-        // The gallery flow selects exactly one file; continuing would publish only the first slide.
+      if (staged.items.length > 1 && !(flow && canUseFlow)) {
+        // The built-in steps select exactly one file; continuing would publish only the first slide.
         return {
           outcome: 'failed',
           failureCode: 'carousel_not_supported',
-          failureMessage: `Carousel (${staged.items.length} media) belum didukung upload HP — terbitkan manual atau lewat Buffer`,
+          failureMessage: `Carousel (${staged.items.length} media) belum dikalibrasi di HP ini — terbitkan manual atau lewat Buffer`,
         }
       }
       const isPhoto = staged.items[0].kind === 'photo'
@@ -3563,7 +3585,12 @@ export function createDefaultMobileMcpUploadDriver(
 
       const firstFileName = staged.items[0].fileName.toLowerCase()
       if (flow && canUseFlow && options?.prepareUploadWithFlow) {
-        const prepared = await options.prepareUploadWithFlow(job, firstFileName, flow, signal)
+        const prepared = await options.prepareUploadWithFlow(
+          job,
+          staged.items.map((item) => item.fileName.toLowerCase()),
+          flow,
+          signal,
+        )
         const { publishButton } = prepared
         const outcome: MobileFlowOutcome =
           flow.rehearsal && prepared.outcome.ok
@@ -3590,6 +3617,9 @@ export function createDefaultMobileMcpUploadDriver(
         trace.push(`flow_stopped:${outcome.failedStepId ?? 'unknown'}`)
         if (!outcome.stepFault) {
           return withScreenshot('failed', 'mobile_ui_error', outcome.message ?? 'Alur upload HP terhenti')
+        }
+        if (staged.items.length > 1) {
+          return withScreenshot('failed', 'flow_step_failed', outcome.message ?? 'Langkah upload foto tidak cocok lagi')
         }
         // Nothing was published yet, so the built-in steps may still finish this upload.
         await invokeTool(job.deviceSerial, 'mobile_terminate_app', { packageName }, signal).catch(() => {})

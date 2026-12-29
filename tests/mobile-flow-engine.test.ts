@@ -8,6 +8,7 @@ import {
   type MobileFlowPost,
   type MobileFlowStep,
 } from '@/connector/protocol/mobile-flow'
+import { confirmAppLaunches } from '@/connector/core/mobile-platform-uploader'
 import { createFakePhone, type FakeScreen } from './helpers/fake-phone'
 
 const POST: MobileFlowPost = {
@@ -317,7 +318,7 @@ describe('upload flow', () => {
         platform: 'shopee', deviceName: 'HP 1', deviceSerial: 'HP1', caption,
         productNames: input.productNames ?? ['Lip Tint Velvet'],
       } as Parameters<typeof run>[0],
-      '001_video.mp4',
+      ['001_video.mp4'],
       { steps: input.steps ?? UPLOAD, onStep: async (id, status) => void seen.push(`${id}:${status}`) },
     )
     return { phone, result, seen }
@@ -364,5 +365,89 @@ describe('upload flow', () => {
     const { result, phone } = prepare({ steps: [...UPLOAD.slice(0, 6), sneaky, UPLOAD[6]] })
     expect((await result).outcome).toMatchObject({ ok: false, failedStepId: 'lanjut' })
     expect(phone.tapped).not.toContain(`${COMPOSER}/btn_post`)
+  })
+})
+
+describe('photo upload flow', () => {
+  const ID = 'com.instagram.android:id'
+  const PHOTOS: MobileFlowStep[] = [
+    { id: 'foto', title: 'Pilih foto', action: { do: 'pick_photos', target: [`${ID}/tile`] } },
+    { id: 'caption', title: 'Isi caption', action: { do: 'type_caption', target: ['edittext'] } },
+    { id: 'posting', title: 'Siap posting', action: { do: 'publish', target: ['exact:Bagikan'] } },
+  ]
+  const FILES = ['01_a.jpg', '02_b.jpg', '03_c.jpg']
+
+  function pick(options: { firstPicked?: boolean; taken?: number; tiles?: number } = {}) {
+    // Listed out of order on purpose, with the camera and somebody's video in between.
+    const tiles = [
+      { label: 'Kamera', id: `${ID}/tile`, at: [180, 600] as [number, number] },
+      { label: 'baris 2', id: `${ID}/tile`, at: [180, 960] as [number, number] },
+      { label: 'Video 0:12', id: `${ID}/tile`, at: [540, 600] as [number, number] },
+      { label: 'baris 1', id: `${ID}/tile`, at: [900, 604] as [number, number] },
+      { label: 'baris 2 tengah', id: `${ID}/tile`, at: [540, 958] as [number, number] },
+      { label: 'foto lama', id: `${ID}/tile`, at: [900, 960] as [number, number] },
+    ].slice(0, options.tiles ?? 6)
+    const phone = createFakePhone({
+      start: 'gallery',
+      screens: {
+        gallery: [...tiles, { text: `Berikutnya (${options.taken ?? 3})`, at: [900, 2200] }, { type: 'EditText', text: 'Halo semua', at: [540, 300] }, { text: 'Bagikan', at: [540, 2300] }],
+      },
+    })
+    const places: unknown[] = []
+    const run = createUploadFlowPreparer(
+      async (serial, tool, args, signal) => {
+        if (tool === 'mobile_click_on_screen_at_coordinates') places.push([args.x, args.y])
+        return phone.invoke(serial, tool, args, signal)
+      },
+      { stepDelayMs: 0, findTimeoutMs: 0 },
+    )
+    const steps = PHOTOS.map((step) =>
+      step.action.do === 'pick_photos' && options.firstPicked ? { ...step, action: { ...step.action, firstPicked: true } } : step,
+    )
+    const job = { platform: 'instagram', deviceName: 'HP 1', deviceSerial: 'HP1', caption: 'Halo semua', productNames: [] }
+    return { places, result: run(job as unknown as Parameters<typeof run>[0], FILES, { steps }) }
+  }
+
+  it('has rules of its own', () => {
+    expect(problems(PHOTOS, 'upload_photos')).toEqual([])
+    expect(problems(PHOTOS, 'upload_post')).toContain('Aksi "pick_photos" tidak dipakai di alur upload')
+    expect(problems(PHOTOS.slice(1), 'upload_photos')[0]).toMatch(/memilih foto/)
+    expect(problems([{ ...PHOTOS[0], action: { do: 'tap', target: ['exact:Bagikan'] } }, ...PHOTOS.slice(1)], 'upload_photos')).not.toEqual([])
+  })
+
+  it('presses the newest photos row by row, so the slides keep their order', async () => {
+    const { places, result } = pick()
+    expect((await result).outcome).toMatchObject({ ok: true })
+    expect(places.slice(0, 3)).toEqual([[900, 604], [180, 960], [540, 958]])
+  })
+
+  it('leaves the photo alone that the app picked by itself', async () => {
+    const { places, result } = pick({ firstPicked: true })
+    expect((await result).outcome.ok).toBe(true)
+    expect(places.slice(0, 2)).toEqual([[180, 960], [540, 958]])
+  })
+
+  it('stops when photos are missing or the app took another number of them', async () => {
+    expect((await pick({ tiles: 4 }).result).outcome).toMatchObject({ ok: false, failedStepId: 'foto', message: expect.stringMatching(/3 foto .* tidak terlihat semua/) })
+    expect((await pick({ taken: 2 }).result).outcome).toMatchObject({ ok: false, failedStepId: 'foto', message: 'Terpilih 2 foto, seharusnya 3' })
+  })
+})
+
+describe('opening an app', () => {
+  it('tries again only when the phone stayed on its home screen', async () => {
+    const launches = async (fronts: string[]) => {
+      const calls: string[] = []
+      const invoke = confirmAppLaunches(async (_serial, tool) => {
+        calls.push(tool)
+        return { content: [{ type: 'text', text: tool === 'mobile_get_foreground_app' ? (fronts.shift() ?? '') : 'Launched' }] }
+      }, 0)
+      await invoke('HP1', 'mobile_launch_app', { packageName: 'com.shopee.id' })
+      return calls.filter((tool) => tool === 'mobile_launch_app').length
+    }
+    const home = 'Foreground app: Beranda One UI (com.sec.android.app.launcher), activity: x.LauncherActivity'
+    expect(await launches([home, home])).toBe(2)
+    // A slow start is not a failed one.
+    expect(await launches([home, 'Foreground app: Shopee (com.shopee.id), activity: HomeActivity'])).toBe(1)
+    expect(await launches(['Foreground app: Izin (com.google.android.permissioncontroller), activity: x'])).toBe(1)
   })
 })

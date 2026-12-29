@@ -1,3 +1,4 @@
+import { listPhotoPhones } from '@/lib/mobile-flows'
 import { and, asc, desc, eq, isNull } from 'drizzle-orm'
 import { NextResponse } from 'next/server'
 import { getDbOrThrow } from '@/db'
@@ -94,13 +95,14 @@ export async function GET(request: Request) {
   try {
     const db = await getDbOrThrow()
     if (scope === 'content') {
-      const [options, accountOptions, members, deviceSlots, captionTemplate, crossPostPrefs] = await Promise.all([
+      const [options, accountOptions, members, deviceSlots, captionTemplate, crossPostPrefs, photoPhones] = await Promise.all([
         listProductOptions(db),
         listRegisterAccounts(db),
         listActiveMembers(db),
         getAccountDeviceSlotMap(db),
         getCaptionTemplate(db),
         getAccountCrossPostPrefsMap(db),
+        listPhotoPhones(db),
       ])
       return NextResponse.json({
         options,
@@ -109,6 +111,7 @@ export async function GET(request: Request) {
         deviceSlots: Object.fromEntries(deviceSlots),
         captionTemplate,
         crossPostPrefs,
+        photoPhones: [...photoPhones],
       })
     }
 

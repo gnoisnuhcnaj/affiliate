@@ -15,6 +15,7 @@ import {
   unggahans,
   workspaceDeviceAccountSlots,
   workspaceDevices,
+  contentSlides,
 } from '@/db/schema'
 import { canonicalProfileUrl } from '@/connector/core/mobile-platform-uploader'
 import {
@@ -30,10 +31,13 @@ import {
   type MobileFlowPost,
   type MobileFlowStep,
   type MobileFlowUpload,
+  isUploadKind,
+  type UploadFlowKind,
 } from '@/connector/protocol/mobile-flow'
+import { mediaKindFor } from '@/lib/photos'
 import { accountIdentityKey, normalizeUsername } from './auto-schedule'
 import { bestKnownSteps } from './mobile-flow-starter'
-import { lookupDeviceSlot, type MobileMcpPlatform } from './device-slot-types'
+import { lookupDeviceSlot, photoPhoneKey, type MobileMcpPlatform } from './device-slot-types'
 import type { DeviceFlowView, FlowRunStep, FlowRunView, FlowVersionView } from './mobile-flow-types'
 import { getAccountDeviceSlotMap } from './workspaces/device-account-slots'
 import {
@@ -253,6 +257,17 @@ export async function listProvenUploads(
   return rows.map((row) => ({ deviceId: row.deviceId, platform: row.platform as MobileMcpPlatform }))
 }
 
+/** Where a carousel can go out by phone: there are no built-in steps for it, only taught ones. */
+export async function listPhotoPhones(db: DbConnection): Promise<Set<string>> {
+  const rows = await db
+    .select({ deviceId: mobileFlows.deviceId, platform: mobileFlows.platform })
+    .from(mobileFlows)
+    .where(
+      and(eq(mobileFlows.kind, 'upload_photos'), eq(mobileFlows.status, 'active'), isNull(mobileFlows.brokenAt)),
+    )
+  return new Set(rows.map((row) => photoPhoneKey(row.deviceId, row.platform)))
+}
+
 /** Phones an agent is learning on right now; background reading must leave them alone. */
 export async function listPhonesInCalibration(
   db: DbConnection,
@@ -428,12 +443,26 @@ export async function listPhonePosts(
   })
 }
 
-/** Videos this phone could upload, with the texts and products a scheduled upload would use. */
+/** Leaves out carousels with a video in them: the photo steps cannot pick those. */
+async function onlyPhotos<T extends { id: string }>(db: DbConnection, library: readonly T[]): Promise<T[]> {
+  if (library.length === 0) return []
+  const slides = await db
+    .select({ contentId: contentSlides.contentId, filename: contentSlides.filename })
+    .from(contentSlides)
+    .where(inArray(contentSlides.contentId, library.map((content) => content.id)))
+  const mixed = new Set(slides.filter((slide) => mediaKindFor(slide.filename) === 'video').map((slide) => slide.contentId))
+  // A carousel shows whether the order is kept, so it teaches more than a single photo.
+  const count = (content: T) => slides.filter((slide) => slide.contentId === content.id).length
+  return library.filter((content) => !mixed.has(content.id)).sort((a, b) => Number(count(b) > 0) - Number(count(a) > 0))
+}
+
+/** What this phone could upload, with the texts and products a scheduled upload would use. */
 export async function listPhoneUploads(
   db: DbConnection,
   workspaceId: string,
   deviceId: string,
   platform: MobileMcpPlatform,
+  kind: UploadFlowKind = 'upload_post',
 ): Promise<MobileFlowUpload[]> {
   const [slots, platformAccounts] = await Promise.all([
     getAccountDeviceSlotMap(db, workspaceId),
@@ -453,7 +482,8 @@ export async function listPhoneUploads(
       .filter((account) => lookupDeviceSlot(slots, { ...account, platform })?.deviceId === deviceId)
       .map((account) => [accountIdentityKey(account), account]),
   )
-  const allVideos = await db
+  const photos = kind === 'upload_photos'
+  const library = await db
     .select({
       id: contents.id,
       contentCode: contents.contentCode,
@@ -464,15 +494,17 @@ export async function listPhoneUploads(
     .leftJoin(autoSchedulePublications, eq(autoSchedulePublications.contentId, contents.id))
     .where(
       and(
-        eq(contents.jenis, 'reel'),
-        isNotNull(contents.videoFilename),
+        ...(photos
+          ? [inArray(contents.jenis, ['carousel', 'single_photo'])]
+          : [eq(contents.jenis, 'reel'), isNotNull(contents.videoFilename)]),
         or(eq(contents.workspaceId, workspaceId), isNull(contents.workspaceId)),
       ),
     )
     .orderBy(desc(contents.uploadedAt))
 
+  const allVideos = photos ? await onlyPhotos(db, library) : library
   if (allVideos.length === 0) return []
-  // Practice is never published, so any video will do, also on a phone without a linked account.
+  // Practice is never published, so any Content will do, also on a phone without a linked account.
   const own = allVideos.filter((video) => accountByIdentity.has(normalizeUsername(video.identity ?? '')))
   const videos = (own.length > 0 ? own : allVideos).slice(0, 20)
   const [anyAccount] = accountByIdentity.values()
@@ -503,7 +535,7 @@ export async function listPhoneUploads(
 }
 
 /** What a lesson or a test works on: a live post to read, or a Content to fill in. */
-type FlowSample = { kind: 'read_metrics'; post: MobileFlowPost } | { kind: 'upload_post'; upload: MobileFlowUpload }
+type FlowSample = { kind: 'read_metrics'; post: MobileFlowPost } | { kind: UploadFlowKind; upload: MobileFlowUpload }
 
 const sampleColumns = (sample: FlowSample) =>
   sample.kind === 'read_metrics'
@@ -514,9 +546,10 @@ const sampleId = (sample: FlowSample) =>
   sample.kind === 'read_metrics' ? sample.post.unggahanId : sample.upload.contentId
 
 async function listSamples(db: DbConnection, scope: FlowScope): Promise<FlowSample[]> {
-  if (scope.kind === 'upload_post') {
-    const uploads = await listPhoneUploads(db, scope.workspaceId, scope.deviceId, scope.platform)
-    return uploads.map((upload) => ({ kind: 'upload_post', upload }))
+  const { kind } = scope
+  if (isUploadKind(kind)) {
+    const uploads = await listPhoneUploads(db, scope.workspaceId, scope.deviceId, scope.platform, kind)
+    return uploads.map((upload) => ({ kind, upload }))
   }
   const posts = await listPhonePosts(db, scope.workspaceId, [scope.deviceId], scope.platform)
   return posts.map(({ post }) => ({ kind: 'read_metrics', post }))
@@ -538,6 +571,10 @@ const MISSING_SAMPLE: Record<MobileFlowKind, { learn: string; test: string }> = 
     learn:
       'Belum ada video untuk dicoba. Siapkan minimal satu Content video, akun mana saja. Untuk Shopee, videonya harus punya produk.',
     test: 'Tidak ada video yang bisa dipakai menguji alur ini. Untuk Shopee, alurnya juga harus memasang produk.',
+  },
+  upload_photos: {
+    learn: 'Belum ada foto untuk dicoba. Siapkan minimal satu Content foto atau carousel yang isinya foto semua.',
+    test: 'Tidak ada Content foto yang bisa dipakai menguji alur ini.',
   },
 }
 
