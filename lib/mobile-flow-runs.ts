@@ -13,6 +13,9 @@ import {
   type DueFlowWork,
   type MobileFlowKind,
   type ReportFlowStepInput,
+  isUploadKind,
+  UPLOAD_FLOW_KINDS,
+  type UploadFlowKind,
 } from '@/connector/protocol/mobile-flow'
 import { recordSnapshot } from './api-unggahan-metrics'
 import { decodeFailureScreenshot, privateMobileScreenshotObjectKey } from './mobile-failure-screenshot'
@@ -132,7 +135,7 @@ async function claimExampleVideos(
     .where(
       and(
         lessons,
-        eq(mobileFlowRuns.kind, 'upload_post'),
+        inArray(mobileFlowRuns.kind, [...UPLOAD_FLOW_KINDS]),
         eq(mobileFlowRuns.status, 'running'),
         isNotNull(mobileFlowRuns.contentId),
         isNull(mobileFlowRuns.mediaReadyAt),
@@ -186,7 +189,14 @@ export async function completeFlowPreparation(
 /** The live upload flow of a phone, opened as a run so its outcome can be booked. */
 export async function openUploadFlowRun(
   db: DbConnection,
-  target: { workspaceId: string; deviceId: string; platform: string; contentId: string; accountId: string },
+  target: {
+    workspaceId: string
+    deviceId: string
+    platform: string
+    kind: UploadFlowKind
+    contentId: string
+    accountId: string
+  },
   now = Date.now(),
 ): Promise<ActiveUploadFlow | null> {
   const [flow] = await db
@@ -197,7 +207,7 @@ export async function openUploadFlowRun(
         eq(mobileFlows.workspaceId, target.workspaceId),
         eq(mobileFlows.deviceId, target.deviceId),
         eq(mobileFlows.platform, target.platform),
-        eq(mobileFlows.kind, 'upload_post'),
+        eq(mobileFlows.kind, target.kind),
         eq(mobileFlows.status, 'active'),
         isNull(mobileFlows.brokenAt),
       ),
@@ -210,7 +220,6 @@ export async function openUploadFlowRun(
   await db.insert(mobileFlowRuns).values({
     ...target,
     id: runId,
-    kind: 'upload_post',
     flowId: flow.id,
     mode: 'live',
     status: 'running',
@@ -389,10 +398,11 @@ async function describeTest(
   posts: readonly PhonePost[],
 ) {
   const platform = flow.platform as FlowPlatform
-  if ((flow.kind as MobileFlowKind) === 'upload_post') {
-    const uploads = await listPhoneUploads(db, run.workspaceId, run.deviceId, platform)
+  const kind = flow.kind as MobileFlowKind
+  if (isUploadKind(kind)) {
+    const uploads = await listPhoneUploads(db, run.workspaceId, run.deviceId, platform, kind)
     const upload = uploads.find((candidate) => candidate.contentId === run.contentId)
-    return upload ? { kind: 'upload_post' as const, platform, steps: flow.steps, upload } : null
+    return upload ? { kind, platform, steps: flow.steps, upload } : null
   }
   const entry = posts.find((candidate) => candidate.post.unggahanId === run.unggahanId)
   return entry ? { kind: 'read_metrics' as const, platform, steps: flow.steps, post: entry.post } : null
@@ -519,7 +529,7 @@ export async function completeFlowRun(
     const run = await requireClaimedRun(tx, scope, input)
     const at = new Date(now).toISOString()
     const metrics = input.metrics ?? {}
-    const uploading = run.kind === 'upload_post'
+    const uploading = isUploadKind(run.kind)
     const passed = input.ok && (uploading || Object.keys(metrics).length > 0)
     const message = input.message ?? (passed ? null : uploading ? 'Uji berhenti' : 'Tidak ada angka yang terbaca')
     const steps = input.steps.reduce(

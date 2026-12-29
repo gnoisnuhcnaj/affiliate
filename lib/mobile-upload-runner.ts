@@ -3,7 +3,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { NextResponse } from 'next/server'
-import { shopeeSearchName } from '@/connector/protocol/mobile-flow'
+import { isMobileFlowTarget, shopeeSearchName, uploadKindFor } from '@/connector/protocol/mobile-flow'
 import { getDbOrThrow, type DbConnection } from '@/db'
 import {
   accounts,
@@ -66,7 +66,9 @@ import {
 } from './mobile-flow-runs'
 import { listPhonesInCalibration } from './mobile-flows'
 import { authenticateMobileUploadBridge } from './mobile-upload-media'
+import { mediaKindFor } from './photos'
 import { syncRowStatus } from './publication-dispatch'
+import { contentMediaKeys } from './publication-media'
 import { composeCommentBlocks, listPublicationLinks } from './publication-draft'
 import {
   buildDeviceAccountBlocks,
@@ -1298,7 +1300,7 @@ export async function checkpointMobileUploadJob(
   })
 }
 
-/** The video upload a connector is holding right now, or null when a stored flow cannot serve it. */
+/** The upload a connector is holding right now, or null when a stored flow cannot serve it. */
 async function resolveClaimedUpload(
   db: DbConnection,
   scope: VerifiedBridgeScope,
@@ -1341,8 +1343,10 @@ async function resolveClaimedUpload(
     throw new WorkspaceConflictError('Claim job HP tidak lagi berlaku')
   }
   const { deviceId, platform, contentId, accountId } = claimed
-  if (claimed.kind !== 'main' || claimed.jenis !== 'reel') return null
-  return { workspaceId: scope.workspaceId, deviceId, platform, contentId, accountId }
+  if (claimed.kind !== 'main') return null
+  const kind = uploadKindFor((await contentMediaKeys(db, contentId)).map(mediaKindFor))
+  if (!kind || !isMobileFlowTarget(platform, kind)) return null
+  return { workspaceId: scope.workspaceId, deviceId, platform, kind, contentId, accountId }
 }
 
 /** Finalize a claimed Mobile MCP job (`published` creating/updating `Unggahan`, `failed`, or `uncertain`) and release the device lease. */

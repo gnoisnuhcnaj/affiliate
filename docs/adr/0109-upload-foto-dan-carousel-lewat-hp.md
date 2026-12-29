@@ -1,0 +1,25 @@
+# ADR-0109: Upload Foto dan Carousel Lewat HP
+
+Tanggal: 2026-12-29
+Status: diterima; melengkapi ADR-0097, ADR-0098, dan ADR-0106
+
+## Konteks
+
+Upload lewat HP hanya mendukung satu video. Carousel selalu ditolak karena langkah bawaan memilih satu berkas saja, sehingga postingan akan kehilangan slide. TikTok dan Instagram menampilkan layar lain untuk foto, jadi langkah video tidak bisa dipakai ulang.
+
+## Keputusan
+
+1. **Foto punya alur sendiri**, `upload_photos`, di TikTok dan Instagram. Ia dikalibrasi, diuji, dan dipakai terpisah dari `upload_post` (video). Status Calibrated di kartu HP tetap menilai video.
+2. **Foto berada di album sendiri bernama Livou**, yang hanya berisi foto satu Content. HP membuka album itu lebih dulu. Alur berhenti bila jumlah foto di layar tidak persis sama, sehingga foto pribadi pemilik HP tidak pernah bisa ikut terpilih. Saat ditelusuri, foto terbaru di HP uji ternyata tangkapan layar pribadi, jadi "ambil yang terbaru" tidak cukup aman.
+3. **Satu langkah memilih semua foto** (`pick_photos`). PC menyalin slide terakhir lebih dulu, sehingga slide pertama tampil pertama di album. HP menekan foto baris demi baris sesuai urutan itu. `firstPicked` dipakai bila aplikasi sudah memilih foto pertama sendiri.
+4. **Hasilnya diperiksa.** Alur berhenti bila tombol seperti "Berikutnya (5)" menyebut jumlah lain, atau bila nomor di foto (TikTok menulis 1, 2, 3) tidak sesuai urutan slide.
+5. **Carousel hanya terjadwal ke HP yang langkah fotonya sudah dipakai.** Tidak ada langkah bawaan sebagai cadangan. Bila langkahnya berhenti, upload gagal tanpa menerbitkan apa pun.
+6. **Carousel yang berisi video belum didukung** lewat HP dan tetap lewat Buffer atau manual.
+7. **Aplikasi yang tidak terbuka dibuka sekali lagi.** Perintah buka bisa dilaporkan berhasil padahal HP tetap di layar utama (terlihat di Galaxy S22 dengan Shopee dan TikTok).
+
+## Konsekuensi
+
+- Langkah awal foto berasal dari layar Galaxy S22 sampai halaman edit; halaman setelahnya masih mengikuti alur video.
+- Semua foto harus terlihat di satu layar album: 9 di TikTok, sekitar 11 di Instagram.
+- Instagram tidak menulis nomor yang bisa dibaca, jadi orang memeriksa urutannya sebelum menekan Pakai versi ini.
+- Aplikasi PC versi lama tidak mengenal alur ini. Selama belum diperbarui, carousel gagal dengan aman.

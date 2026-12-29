@@ -5,6 +5,7 @@ import {
 import {
   findBlockedTapWord,
   flowNeedsProducts,
+  isUploadKind,
   FLOW_KIND_LABELS,
   MAX_FAILURE_SCREEN,
   MIN_CAPTION_MATCH_LENGTH,
@@ -19,6 +20,7 @@ import {
   type MobileFlowStep,
   type MobileFlowUpload,
 } from '../protocol/mobile-flow'
+import { DEVICE_ALBUM_NAME } from '../protocol/mobile-upload-media'
 import {
   canonicalProfileUrl,
   delay,
@@ -97,7 +99,8 @@ interface FlowPlay {
   deviceSerial: string
   steps: readonly MobileFlowStep[]
   post?: MobileFlowPost
-  upload?: Pick<MobileFlowUpload, 'caption' | 'productNames'> & { mediaFileName: string }
+  /** File names in the order they have to appear in the post. */
+  upload?: Pick<MobileFlowUpload, 'caption' | 'productNames'> & { mediaFileNames: readonly string[] }
 }
 
 /** The screen did not offer what the step describes: this is what recalibration fixes. */
@@ -125,6 +128,44 @@ function matchTarget(
     const matcher = compileCalibrationMatcher(pattern)
     const hit = elements.find((element) => accept(element) && matchesCompiledMatcher(element, matcher))
     if (hit) return hit
+  }
+  return null
+}
+
+/**
+ * The tiles of our own album, row by row; null unless there are exactly `count`. More of them means
+ * this is another album, and pressing on would publish somebody's private photos.
+ */
+export function findPhotoTiles(
+  elements: readonly ScreenElement[],
+  target: readonly string[],
+  count: number,
+): ScreenElement[] | null {
+  for (const pattern of target) {
+    const matcher = compileCalibrationMatcher(pattern)
+    const tiles = elements.filter(
+      (element) =>
+        element.x !== undefined &&
+        element.y !== undefined &&
+        isTappable(element) &&
+        !isCameraGalleryTile(element) &&
+        matchesCompiledMatcher(element, matcher),
+    )
+    if (tiles.length === 0) continue
+    if (tiles.length !== count) return null
+    const top = (element: ScreenElement) => element.y ?? 0
+    const sameRow = (a: ScreenElement, b: ScreenElement) =>
+      Math.abs(top(a) - top(b)) <= Math.max(20, (a.height ?? 0) / 2)
+    return tiles.sort((a, b) => (sameRow(a, b) ? (a.x ?? 0) - (b.x ?? 0) : top(a) - top(b)))
+  }
+  return null
+}
+
+/** The number on a button such as "Berikutnya (5)", which says how many photos the app took. */
+function readPickedCount(elements: readonly ScreenElement[]): number | null {
+  for (const element of elements) {
+    const count = /^\D{2,20}\((\d{1,2})\)$/.exec(element.text.trim() || element.label.trim())?.[1]
+    if (count) return Number(count)
   }
   return null
 }
@@ -330,7 +371,7 @@ function createFlowPlayer(invokeTool: MobileToolInvoker, options?: FlowEngineOpt
         throw new FlowStepError(`Tombol "${blocked}" tidak boleh ditekan di alur ${FLOW_KIND_LABELS[run.kind]}`)
       }
       if (
-        run.kind === 'upload_post' &&
+        isUploadKind(run.kind) &&
         (element === matchTarget(elements, publishTarget, isTappable) ||
           element === findPublishButton(elements, run.platform, calibration))
       ) {
@@ -387,6 +428,7 @@ function createFlowPlayer(invokeTool: MobileToolInvoker, options?: FlowEngineOpt
           return undefined
         case 'tap': {
           const { element, elements } = await findOnScreen(action.target)
+          if (action.unlessSelected && (element.selected || element.checked)) return 'Sudah menyala'
           assertTapAllowed(element, elements)
           await tap(element)
           return undefined
@@ -471,7 +513,7 @@ function createFlowPlayer(invokeTool: MobileToolInvoker, options?: FlowEngineOpt
           return value.toLocaleString('id-ID')
         }
         case 'pick_media': {
-          const { mediaFileName } = requireUpload()
+          const [mediaFileName = ''] = requireUpload().mediaFileNames
           const byFileName = new RegExp(mediaFileName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i')
           const video = await find(
             (elements) =>
@@ -488,6 +530,33 @@ function createFlowPlayer(invokeTool: MobileToolInvoker, options?: FlowEngineOpt
           )
           await tap(video)
           return undefined
+        }
+        case 'pick_photos': {
+          const count = requireUpload().mediaFileNames.length
+          const tiles = await find(
+            (elements) => findPhotoTiles(elements, action.target, count),
+            findTimeoutMs,
+            `Album ${DEVICE_ALBUM_NAME} harus terbuka dan berisi tepat ${count} foto`,
+          )
+          for (let index = action.firstPicked ? 1 : 0; index < count; index += 1) {
+            // A tray with the chosen photos can push the grid, so look again before every press.
+            const current = index === 0 ? tiles : (findPhotoTiles(await look(), action.target, count) ?? tiles)
+            await tap(current[index])
+            await delay(stepDelayMs, signal)
+          }
+          const after = await look()
+          const picked = readPickedCount(after)
+          if (picked !== null && picked !== count) {
+            throw new FlowStepError(`Terpilih ${picked} foto, seharusnya ${count}`)
+          }
+          // Some apps write 1, 2, 3 on the tiles, which proves the order of the slides.
+          findPhotoTiles(after, action.target, count)?.forEach((tile, index) => {
+            const shown = /^\d{1,2}$/.exec(tile.text.trim())?.[0]
+            if (shown && Number(shown) !== index + 1) {
+              throw new FlowStepError(`Foto ke-${index + 1} terpilih sebagai nomor ${shown}`)
+            }
+          })
+          return `${count} foto`
         }
         case 'type_caption': {
           const { caption } = requireUpload()
@@ -647,10 +716,10 @@ export function createUploadFlowPreparer(
   options?: FlowEngineOptions,
 ): UploadFlowPreparer {
   const play = createFlowPlayer(invokeTool, options)
-  return async (job, mediaFileName, session, signal) => {
+  return async (job, mediaFileNames, session, signal) => {
     const { outcome, publishButton } = await play(
       {
-        kind: 'upload_post',
+        kind: session.steps.some((step) => step.action.do === 'pick_photos') ? 'upload_photos' : 'upload_post',
         platform: job.platform,
         deviceName: job.deviceName,
         deviceSerial: job.deviceSerial,
@@ -658,7 +727,7 @@ export function createUploadFlowPreparer(
         upload: {
           caption: job.caption,
           productNames: flowNeedsProducts(job.platform) ? job.productNames : [],
-          mediaFileName,
+          mediaFileNames,
         },
       },
       { signal, onStep: session.onStep },

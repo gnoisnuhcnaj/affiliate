@@ -639,7 +639,7 @@ export function CarouselBody({
                   // the inherited grab — the strip then reads as non-draggable.
                   // No theme-contrast border (same decision as the Register
                   // Produk strip): selection reads through dim/blur + comet.
-                  className={`relative block aspect-[9/16] w-full overflow-hidden rounded-xl shadow-md transition-[box-shadow,opacity,filter] cursor-grab ${
+                  className={`relative block aspect-[9/16] w-full overflow-hidden bg-black dark:bg-muted rounded-xl shadow-md transition-[box-shadow,opacity,filter] cursor-grab ${
                     draggingFilename === filename ? 'cursor-grabbing shadow-2xl ring-2 ring-primary' : ''
                   } ${
                     index === variantIndex
@@ -657,11 +657,11 @@ export function CarouselBody({
                       playsInline
                       preload="metadata"
                       aria-hidden
-                      className="pointer-events-none h-full w-full bg-black object-cover"
+                      className="pointer-events-none h-full w-full object-contain"
                     />
                   ) : (
                     /* eslint-disable-next-line @next/next/no-img-element */
-                    <img src={mediaProxyUrl(filename)} alt="" loading="lazy" decoding="async" className="pointer-events-none h-full w-full object-cover" />
+                    <img src={mediaProxyUrl(filename)} alt="" loading="lazy" decoding="async" className="pointer-events-none h-full w-full object-contain" />
                   )}
                   {index === variantIndex && (
                     // Selected-slot beacon, same recipe as the Register Produk

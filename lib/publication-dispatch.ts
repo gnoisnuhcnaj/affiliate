@@ -17,7 +17,9 @@ import { contentMediaKeys } from './publication-media'
 import { getEngineScope } from './automate-tools/credentials'
 import type { SubmissionSnapshot } from './buffer-recovery-types'
 import { photoPublicUrl, r2Configured } from './r2'
-import { mediaProxyUrl } from './photos'
+import { uploadKindFor } from '@/connector/protocol/mobile-flow'
+import { listPhotoPhones } from './mobile-flows'
+import { mediaKindFor, mediaProxyUrl } from './photos'
 import { getQueueRow } from './api-auto-schedule'
 import { accountIdentityKey, normalizeUsername } from './auto-schedule'
 import {
@@ -25,6 +27,7 @@ import {
   isDeviceSlotLive,
   isMobileMcpPlatform,
   type AccountDeviceSlotSummary,
+  photoPhoneKey,
 } from './device-slot-types'
 import {
   DEVICE_ACCOUNT_BLOCK_MINUTES,
@@ -501,7 +504,14 @@ export async function startMobileMcpMain(
 
   const mediaKeys = await contentMediaKeys(db, row.contentId)
   if (mediaKeys.length === 0) return { ok: false, error: 'Media Content belum tersedia untuk diunggah' }
-  if (mediaKeys.length > 1) return { ok: false, error: MOBILE_CAROUSEL_UNSUPPORTED }
+  if (mediaKeys.length > 1) {
+    if (uploadKindFor(mediaKeys.map(mediaKindFor)) !== 'upload_photos') {
+      return { ok: false, error: 'Carousel yang berisi video belum bisa diunggah lewat HP — terbitkan manual atau lewat Buffer' }
+    }
+    if (!(await listPhotoPhones(db)).has(photoPhoneKey(deps.deviceSlot.deviceId, row.platform))) {
+      return { ok: false, error: MOBILE_CAROUSEL_UNSUPPORTED }
+    }
+  }
 
   await ensureStages(db, queueId, row.platform)
 

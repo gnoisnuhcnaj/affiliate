@@ -95,8 +95,9 @@ const STEP_PROPERTY = {
       description:
         [
           'One allowed action.',
-          'Every kind: tap {target} | wait_for {target, timeoutMs?} | wait {ms} | scroll {direction: "up"|"down", times?} where down reveals content further below | back | close_popup {target?}.',
+          'Every kind: tap {target, unlessSelected?} (unlessSelected skips a switch that is already on) | wait_for {target, timeoutMs?} | wait {ms} | scroll {direction: "up"|"down", times?} where down reveals content further below | back | close_popup {target?}.',
           'read_metrics: open_app | open_post (opens the post link) | open_profile | tap_post (taps the tile whose text contains the caption) | read {metric, target, number?} where number says where the figure sits relative to the matched element: self (default), above, below, left, right.',
+          'upload_photos: pick_photos {target, firstPicked?} (presses every photo of the album Livou in the right order, and refuses when the screen shows any other number of photos; target is what to press on one tile, such as its selection circle, and every tile must match it; firstPicked is true when the app already picked the newest one by itself) | type_caption | publish.',
           'upload_post: pick_media {target?} (the video that was just copied) | type_caption {target} | type_product {target} (types the product name in a search field and submits) | tap_product {target?} (target is the add button; the one closest to the matching product title is pressed) | publish {target}, always last, only says where the publish button is and never presses it.',
         ].join(' '),
       properties: {
@@ -111,6 +112,8 @@ const STEP_PROPERTY = {
         times: { type: 'integer', minimum: 1, maximum: 5 },
         metric: { type: 'string', enum: [...FLOW_METRICS] },
         number: { type: 'string', enum: ['self', 'above', 'below', 'left', 'right'] },
+        firstPicked: { type: 'boolean' },
+        unlessSelected: { type: 'boolean' },
       },
       required: ['do'],
       additionalProperties: false,
@@ -132,7 +135,7 @@ const KIND_PROPERTY = {
   type: 'string',
   enum: [...new Set(MOBILE_FLOW_TARGETS.map((target) => target.kind))],
   description:
-    'What the flow does. upload_post fills in a video post up to the publish button. read_metrics reads views and engagement of a published post.',
+    'What the flow does. upload_post fills in a video post up to the publish button. upload_photos does the same for one photo or a carousel, on TikTok and Instagram. read_metrics reads views and engagement of a published post.',
 }
 
 export const NATIVE_FLOW_TOOL_DEFINITIONS: readonly Tool[] = [
@@ -246,21 +249,27 @@ const COMMON_RULES = [
   'After livou_save_phone_flow, wait for the test through livou_get_phone_flows. If it fails, start again from the failed step.',
 ]
 
+const uploadRules = (...extra: readonly string[]): readonly string[] => [
+  'First wait until livou_get_phone_flows shows run.mediaReady = true for this run: the connector is copying the example to the gallery.',
+  'The connector always opens the app freshly before step one. Practice runs on whichever account is signed in; none has to be linked. Begin every attempt the same way: mobile_terminate_app, then mobile_launch_app.',
+  ...COMMON_RULES,
+  'Use the caption and product names of sampleUpload while practising. The saved steps never contain them; real uploads fill in their own.',
+  'Stop in front of the publish button. Describe it in the last step with publish and never press it; such taps are refused.',
+  'The caption must still be visible on the last screen, so close the keyboard and any sheet before the publish step.',
+  'When you are done, leave the app without saving a draft.',
+  ...extra,
+]
+
 const CALIBRATION_RULES: Record<MobileFlowKind, readonly string[]> = {
   read_metrics: [
     ...COMMON_RULES,
     'Only navigate and read. Never like, follow, comment, edit, buy, or change settings; such taps are refused.',
     'Compare every number you read with what the screen shows before saving.',
   ],
-  upload_post: [
-    'First wait until livou_get_phone_flows shows run.mediaReady = true for this run: the connector is copying the example video to the gallery.',
-    'The connector always opens the app freshly before step one. Practice runs on whichever account is signed in; none has to be linked. Begin every attempt the same way: mobile_terminate_app, then mobile_launch_app.',
-    ...COMMON_RULES,
-    'Use the caption and product names of sampleUpload while practising. The saved steps never contain them; real uploads fill in their own.',
-    'Stop in front of the publish button. Describe it in the last step with publish and never press it; such taps are refused.',
-    'The caption must still be visible on the last screen, so close the keyboard and any sheet before the publish step.',
-    'When you are done, leave the app without saving a draft.',
-  ],
+  upload_photos: uploadRules(
+    'Open the album Livou first and turn on selecting several photos, then pick_photos. That album holds only the photos of this Content, first slide first; never select photos from any other album, they are private. Check on the last screen that all of them are there and in that order.',
+  ),
+  upload_post: uploadRules(),
 }
 
 type FlowRunResult = Awaited<ReturnType<typeof getFlowRun>>

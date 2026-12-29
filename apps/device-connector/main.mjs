@@ -19,7 +19,7 @@ import { createInventoryCredentialStore } from '../../connector/core/inventory-c
 import { createWorkspaceInventoryClient } from '../../connector/core/workspace-inventory.ts'
 import { createAdbCommandRunner, createMobileMediaStager, sweepStaleLocalStaging } from '../../connector/core/mobile-media-transfer.ts'
 import { probeAndroidDeviceTelemetry, readAndroidClipboardText, sweepOrphanRemoteUploadDirs, wakeAndPrepareAndroidDevice } from '../../connector/core/mobile-device-health.ts'
-import { captureAdbFailureScreenshot, createDefaultDeviceAccountChecker, createDefaultMobileMcpUploadDriver, createDefaultMobileMetricsReader, createSerializedMobileToolTransport, createSharedNativeMcp } from '../../connector/core/mobile-platform-uploader.ts'
+import { captureAdbFailureScreenshot, confirmAppLaunches, createDefaultDeviceAccountChecker, createDefaultMobileMcpUploadDriver, createDefaultMobileMetricsReader, createSerializedMobileToolTransport, createSharedNativeMcp } from '../../connector/core/mobile-platform-uploader.ts'
 import { createMobileFlowRunner, createUploadFlowPreparer } from '../../connector/core/mobile-flow-engine.ts'
 import { createMobileUploadJobsClient, createMultiDeviceUploadScheduler } from '../../connector/core/mobile-upload-scheduler.ts'
 import { checkAndApplyConnectorUpdate } from '../../connector/core/connector-auto-updater.ts'
@@ -832,7 +832,7 @@ async function attachAutoUploadToSharedMcp(sharedNative, saved, origin, _workspa
   autoUploadMcp = undefined
   let started = false
   try {
-    const invokeTool = createSerializedMobileToolTransport(sharedNative)
+    const invokeTool = confirmAppLaunches(createSerializedMobileToolTransport(sharedNative))
     const listAndroidDevices = async (listSignal) =>
       parseAutoUploadAndroidDevices(await invokeTool('', 'mobile_list_available_devices', {}, listSignal))
     const initialDevices = await listAndroidDevices(uploadSignal)

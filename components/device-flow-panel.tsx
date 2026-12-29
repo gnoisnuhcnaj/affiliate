@@ -26,7 +26,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
-import { WAITING_FOR_PERSON, type MobileFlowKind } from '@/connector/protocol/mobile-flow'
+import { isUploadKind, WAITING_FOR_PERSON, type MobileFlowKind } from '@/connector/protocol/mobile-flow'
 import { encodedMediaKey } from '@/lib/media-object-key'
 import { metricLabel, orderedMetricKeys } from '@/lib/metrics-format'
 import type { MobileMcpPlatform } from '@/lib/device-slot-types'
@@ -96,6 +96,17 @@ const FLOW_TEXT: Record<MobileFlowKind, FlowText> = {
     broken: 'Tampilan aplikasi berubah di langkah bertanda merah. Sementara ini upload memakai langkah bawaan.',
     unused: 'Belum ada versi yang dipakai, jadi upload memakai langkah bawaan.',
   },
+  upload_photos: {
+    title: 'Upload Foto & Carousel',
+    subtitle: 'Pilih foto berurutan, isi caption, posting',
+    learning: 'Claude sedang mencoba langkah-langkah ini di HP. Tombol Posting terkunci selama belajar.',
+    testing: 'HP sedang menjalankan langkahnya sendiri, tanpa Claude dan tanpa menerbitkan apa pun.',
+    ready: 'lolos uji tanpa menerbitkan apa pun. Cek urutan fotonya di layar terakhir, lalu pakai versi ini.',
+    live: 'Jadwal posting foto dan carousel di HP ini memakai langkah ini.',
+    liveFailed: 'Upload terakhir berhenti di langkah bertanda merah. Carousel tidak punya langkah bawaan.',
+    broken: 'Tampilan aplikasi berubah di langkah bertanda merah, jadi carousel belum bisa diunggah lewat HP ini.',
+    unused: 'Belum ada versi yang dipakai, jadi carousel belum bisa diunggah lewat HP ini.',
+  },
   read_metrics: {
     title: 'Baca Performa',
     subtitle: 'Tayangan, suka, dan komentar postingan',
@@ -135,8 +146,8 @@ export function summarizeFlow(flow: DeviceFlowView, awaitingAgent: boolean, last
   const newest = flow.versions[0] ?? null
 
   if (run?.status === 'running' && run.mode === 'learn') {
-    return flow.kind === 'upload_post' && !run.mediaReady
-      ? { label: 'Menyiapkan video', tone: 'info', hint: 'Video contoh sedang disalin ke HP. Claude mulai setelah itu.' }
+    return isUploadKind(flow.kind) && !run.mediaReady
+      ? { label: 'Menyiapkan contoh', tone: 'info', hint: 'Konten contoh sedang disalin ke HP. Claude mulai setelah itu.' }
       : { label: 'Claude sedang belajar', tone: 'info', hint: text.learning }
   }
   const question = run?.steps.find((step) => step.status === 'running' && step.message?.startsWith(WAITING_FOR_PERSON))
@@ -452,7 +463,7 @@ export function DeviceFlowPanel({
     act('activate', version, `Versi ${version.version} sekarang dipakai.`)
   // Uploads go public, so a person decides with the last screen in view.
   const requestVersion = (version: FlowVersionView) =>
-    kind === 'upload_post' ? setConfirming(version) : void applyVersion(version)
+    isUploadKind(kind) ? setConfirming(version) : void applyVersion(version)
   const retestTarget = readyToUse ?? newest
 
   return (

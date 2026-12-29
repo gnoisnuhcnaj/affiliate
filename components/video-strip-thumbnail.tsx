@@ -24,6 +24,6 @@ export function VideoStripThumbnail({ src, previewTime = 0 }: { src: string; pre
     preload="auto"
     aria-hidden
     onLoadedData={event => syncFrame(event.currentTarget)}
-    className="pointer-events-none h-full w-full bg-black object-contain"
+    className="pointer-events-none h-full w-full object-contain"
   />
 }

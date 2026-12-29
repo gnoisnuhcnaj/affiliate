@@ -17,6 +17,7 @@ import {
   autoScheduleStages,
   contentProducts,
   contents,
+  contentSlides,
   iamApplications,
   iamOrganizations,
   mobileFlowRuns,
@@ -45,6 +46,7 @@ import { suggestedSteps, withKnownTargets, withOptionalSteps } from '@/lib/mobil
 import { handleMobileUploadMediaRequest } from '@/lib/mobile-upload-media'
 import { handleMobileUploadJobsRequest } from '@/lib/mobile-upload-runner'
 import { listLastPhoneJobs } from '@/lib/phone-jobs'
+import { mediaKindFor } from '@/lib/photos'
 import { dispatchQueueMain } from '@/lib/provider-dispatch'
 import { assignAccountIdentityToDevice } from '@/lib/workspaces/device-account-slots'
 import { createFakePhone, type FakeScreen } from './helpers/fake-phone'
@@ -184,7 +186,7 @@ async function tick(phone = shopeePhone(), serial = 'SERIALA', permissionWaitMs 
         return {
           jobId, queueId, deviceSerial: expectedSerial, localDir: '', remoteDir: '',
           items: manifest.items.map((item, index) => ({
-            index, objectKey: item.objectKey, kind: 'video' as const, fileName: item.fileName,
+            index, objectKey: item.objectKey, kind: mediaKindFor(item.objectKey), fileName: item.fileName,
             localPath: '', remotePath: '', bytes: 1, sha256: '',
           })),
           cleanup: async () => void cleaned.push(jobId),
@@ -548,5 +550,81 @@ describe('uploading with a taught flow', () => {
     const { phone } = await tick(shopeePhone('Buat Video'))
     expect(phone.tapped).toContain(PUBLISH)
     expect(await db.select().from(mobileFlowRuns)).toEqual([])
+  })
+})
+
+describe('a carousel by phone', () => {
+  const TT = 'com.ss.android.ugc.trill:id'
+  const PHOTO_SCOPE: FlowScope = { workspaceId: WS, deviceId: 'hp-a', platform: 'tiktok', kind: 'upload_photos' }
+  const PHOTO_STEPS: MobileFlowStep[] = [
+    { id: 'buat', title: 'Buat', action: { do: 'tap', target: ['exact:Buat'] } },
+    { id: 'foto', title: 'Pilih foto', action: { do: 'pick_photos', target: [`${TT}/bulat`] } },
+    { id: 'lanjut', title: 'Lanjut', action: { do: 'tap', target: ['Berikutnya'] } },
+    { id: 'caption', title: 'Isi caption', action: { do: 'type_caption', target: ['edittext'] } },
+    { id: 'posting', title: 'Siap posting', action: { do: 'publish', target: ['exact:Posting'] } },
+  ]
+  const tiktok = () =>
+    createFakePhone({
+      packages: ['com.ss.android.ugc.trill'],
+      screens: {
+        app: [{ text: 'Buat' }],
+        gallery: [
+          { id: `${TT}/bulat`, at: [100, 500] },
+          { id: `${TT}/bulat`, at: [400, 500] },
+          { id: `${TT}/bulat`, at: [700, 500] },
+          { text: 'Berikutnya (3)', at: [900, 2200] },
+        ],
+        form: [{ type: 'EditText', at: [540, 300] }, { text: 'Posting', at: [540, 2200] }],
+        filled: [{ type: 'EditText', text: CAPTION, at: [540, 300] }, { text: 'Posting', at: [540, 2200] }],
+        posted: [{ text: 'Video berhasil diposting' }],
+      },
+      routes: { launch: 'app', 'tap:Buat': 'gallery', 'tap:Berikutnya (3)': 'form', [`type:${CAPTION}`]: 'filled', 'tap:Posting': 'posted' },
+    })
+
+  async function addCarousel(id: string, lastSlide = 'jpg') {
+    await db.insert(contents).values({
+      id, workspaceId: WS, contentCode: id, jenis: 'carousel', filename: `contents/${id}/${id}_01_a.jpg`, accountUsername: 'sliceoflivou',
+    })
+    await db.insert(contentSlides).values([
+      { id: `${id}-2`, workspaceId: WS, contentId: id, position: 2, filename: `contents/${id}/${id}_02_b.jpg` },
+      { id: `${id}-3`, workspaceId: WS, contentId: id, position: 3, filename: `contents/${id}/${id}_03_c.${lastSlide}` },
+    ])
+    await db.insert(contentProducts).values({
+      id: `cp-${id}`, workspaceId: WS, contentId: id, productId: 'prod', position: 1, productName: 'Lip Tint Velvet',
+      brand: 'Livou', shopeeLink: 'https://shopee.co.id/product/1/1', affiliateLink: 'https://s.shopee.co.id/a',
+    })
+    await db.insert(autoSchedulePublications).values({ id: `pub-${id}`, contentId: id, caption: CAPTION })
+  }
+  const schedule = async (id: string) =>
+    dispatchQueueMain(db, (await ensureQueueRowForPlatform(db, id, 'tiktok'))!, 1, new Date(clock + HOUR).toISOString())
+
+  beforeEach(async () => {
+    await db.insert(accounts).values({ id: 'acc-tt', platform: 'tiktok', username: 'sliceoflivou' })
+  })
+
+  it('needs photo steps that passed on this phone, and then goes out with every slide', async () => {
+    await expect(tryFlow(db, PHOTO_SCOPE, { actor: 'Rina' }, clock)).rejects.toThrow(/Belum ada foto/)
+    await addCarousel('009-C', 'mp4')
+    await expect(tryFlow(db, PHOTO_SCOPE, { actor: 'Rina' }, clock)).rejects.toThrow(/Belum ada foto/)
+
+    await addCarousel('002-C')
+    expect(await schedule('002-C')).toMatchObject({ ok: false, error: expect.stringMatching(/kalibrasi dulu/) })
+    const { runId } = await startFlowCalibration(db, PHOTO_SCOPE, 'Claude', clock)
+    await tick(tiktok())
+    const saved = await saveCalibratedFlow(db, WS, { runId, steps: PHOTO_STEPS, actor: 'Claude' }, clock)
+    const practice = await tick(tiktok())
+    expect(practice.phone.tapped).not.toContain('Posting')
+    expect(practice.phone.tapped.filter((item) => item === `${TT}/bulat`)).toHaveLength(3)
+    // Photos and videos are proven apart.
+    expect(await listProvenUploads(db, WS)).toEqual([])
+
+    await activateFlow(db, WS, saved.flowId, 'Rina', clock)
+    expect(await schedule('009-C')).toMatchObject({ ok: false, error: expect.stringMatching(/berisi video/) })
+    expect(await schedule('002-C')).toMatchObject({ ok: true })
+    clock += HOUR + 60_000
+    const { phone } = await tick(tiktok())
+    const stages = await db.select().from(autoScheduleStages)
+    expect(stages.filter((stage) => stage.status === 'completed')).toHaveLength(1)
+    expect(phone.tapped.filter((item) => item === 'Posting')).toHaveLength(1)
   })
 })

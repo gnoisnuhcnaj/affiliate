@@ -184,7 +184,7 @@ describe('DeviceFlowPanel', () => {
 
     it('says the example video is on its way, and that Posting stays locked', async () => {
       await show({ ...upload, run: run() })
-      expect(screen.getByText('Menyiapkan video')).toBeTruthy()
+      expect(screen.getByText('Menyiapkan contoh')).toBeTruthy()
       cleanup()
       await show({ ...upload, run: run({ mediaReady: true }) })
       expect(screen.getByText(/Tombol Posting terkunci/)).toBeTruthy()

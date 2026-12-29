@@ -245,6 +245,7 @@ export function NewContentSheet({
   const [secondCaption, setSecondCaption] = useState('')
   /** Affiliate link per product; null means only the direct catalog link exists, which is never posted. */
   const [affiliateLinks, setAffiliateLinks] = useState<ReadonlyMap<string, string | null>>(new Map())
+  const [photoPhones, setPhotoPhones] = useState<ReadonlySet<string>>(new Set())
   const [deviceSlots, setDeviceSlots] = useState<Record<string, AccountDeviceSlotSummary>>({})
   const [excludedPlatforms, setExcludedPlatforms] = useState<ReadonlySet<RegisterPlatform>>(new Set())
   const [crossPostPrefs, setCrossPostPrefs] = useState<Record<string, CrossPostSetting>>({})
@@ -295,6 +296,7 @@ export function NewContentSheet({
               deviceSlots?: Record<string, AccountDeviceSlotSummary>
               captionTemplate?: string
               crossPostPrefs?: Record<string, CrossPostSetting>
+              photoPhones?: string[]
               options?: Array<{ id: string; affiliateShopeeLink: string | null }>
             }>)
           : null,
@@ -304,6 +306,7 @@ export function NewContentSheet({
         const slots = data.deviceSlots ?? {}
         setCrossPostPrefs(data.crossPostPrefs ?? {})
         setDeviceSlots(slots)
+        setPhotoPhones(new Set(data.photoPhones))
         setAffiliateLinks(new Map((data.options ?? []).map((option) => [option.id, option.affiliateShopeeLink])))
         if (typeof data.captionTemplate === 'string') setCaptionTemplate(data.captionTemplate)
         const byIdentity = new Map<
@@ -431,6 +434,7 @@ export function NewContentSheet({
     crossPost: accountUsername && Object.hasOwn(crossPostPrefs, accountUsername) ? crossPostPrefs[accountUsername] : undefined,
     excluded: excludedPlatforms,
     carousel: creatorSpaceSource ? slides.length > 1 : jenis === 'carousel',
+    photoPhones,
   })
   const targetPlans = platformPlans.filter((plan) => plan.selected)
   const secondCaptionTargets = targetPlans

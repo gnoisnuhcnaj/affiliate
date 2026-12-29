@@ -21,6 +21,7 @@ import {
   DEVICE_ONLINE_WINDOW_MS,
   getBrokenDeviceSlotIssue,
   type AccountDeviceSlotSummary,
+  photoPhoneKey,
 } from './device-slot-types'
 import {
   MOBILE_CAROUSEL_UNSUPPORTED,
@@ -39,6 +40,7 @@ import {
   type WeeklyPlannerHourBlock,
   type WeeklyPlannerPlatform,
 } from './mobile-weekly-planner-shared'
+import { listPhotoPhones } from './mobile-flows'
 import { libraryItemLabel } from './photos'
 import { PUBLICATION_AFFILIATE_PLATFORM } from './publication-draft'
 import { scheduleAllPlatformsForContent } from './publication-schedule-all'
@@ -130,6 +132,7 @@ async function buildPlannerSnapshot(
     activeAccountRows,
     captionTemplate,
     crossPostPrefsMap,
+    photoPhones,
   ] = await Promise.all([
     activeOnly
       ? Promise.resolve([])
@@ -245,6 +248,7 @@ async function buildPlannerSnapshot(
       ),
     getCaptionTemplate(db),
     getAccountCrossPostPrefsMap(db),
+    listPhotoPhones(db),
   ])
 
   const contentIds = contentRows.map((row) => row.id)
@@ -658,6 +662,8 @@ async function buildPlannerSnapshot(
       const issue = getBrokenDeviceSlotIssue(pSlot, p)
       if (issue) {
         skippedBrokenPlatforms.push({ platform: p, reason: issue.message })
+      } else if (item.jenis === 'carousel' && !photoPhones.has(photoPhoneKey(pSlot.deviceId, p))) {
+        skippedBrokenPlatforms.push({ platform: p, reason: MOBILE_CAROUSEL_UNSUPPORTED })
       } else {
         pendingPlatforms.push(p)
         platformDeviceIds[p] = pSlot.deviceId
@@ -671,8 +677,6 @@ async function buildPlannerSnapshot(
       notReadyReason = 'Pilih Akun Konten terlebih dahulu'
     } else if (!hasAnyBoundSlot) {
       notReadyReason = 'Akun belum dipasang ke slot HP'
-    } else if (item.jenis === 'carousel') {
-      notReadyReason = MOBILE_CAROUSEL_UNSUPPORTED
     } else if (availablePlatforms.size === 0) {
       notReadyReason = 'Belum ada akun TikTok/IG/FB/Shopee aktif untuk username ini'
     } else if (!captionReady) {
