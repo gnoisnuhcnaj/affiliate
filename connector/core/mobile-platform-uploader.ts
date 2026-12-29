@@ -3621,22 +3621,8 @@ export function createDefaultMobileMcpUploadDriver(
         if (!outcome.stepFault) {
           return withScreenshot('failed', 'mobile_ui_error', outcome.message ?? 'Alur upload HP terhenti')
         }
-        if (staged.items.length > 1) {
-          return withScreenshot('failed', 'flow_step_failed', outcome.message ?? 'Langkah upload foto tidak cocok lagi')
-        }
-        // Nothing was published yet, so the built-in steps may still finish this upload.
-        await invokeTool(job.deviceSerial, 'mobile_terminate_app', { packageName }, signal).catch(() => {})
-        await waitAtLeast(800, signal)
-        await invokeTool(job.deviceSerial, 'mobile_launch_app', { packageName }, signal)
-        await waitAtLeast(4500, signal)
-        elements = await dismissBlockingPopupIfNeeded(
-          job.deviceSerial,
-          await inspectScreen(job.deviceSerial, signal),
-          createPatterns,
-          signal,
-          job.platform,
-          calibration,
-        )
+        // The built-in steps take the newest video of the whole gallery, which may be a private one.
+        return withScreenshot('failed', 'flow_step_failed', outcome.message ?? 'Langkah upload tidak cocok lagi')
       }
 
       const createButton = findCreateButton(elements, job.platform, calibration)

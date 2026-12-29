@@ -186,7 +186,10 @@ export async function completeFlowPreparation(
   })
 }
 
-/** The live upload flow of a phone, opened as a run so its outcome can be booked. */
+/**
+ * The live upload flow of a phone, opened as a run so its outcome can be booked. A flow that broke is
+ * handed out as well: it stops again without publishing, or works again once the app looks as before.
+ */
 export async function openUploadFlowRun(
   db: DbConnection,
   target: {
@@ -209,7 +212,6 @@ export async function openUploadFlowRun(
         eq(mobileFlows.platform, target.platform),
         eq(mobileFlows.kind, target.kind),
         eq(mobileFlows.status, 'active'),
-        isNull(mobileFlows.brokenAt),
       ),
     )
     .limit(1)

@@ -152,15 +152,15 @@ beforeEach(async () => {
 })
 
 /** One tick of the real connector code against a pretend phone. */
-async function tick(phone = shopeePhone(), serial = 'SERIALA', permissionWaitMs = 5000) {
+async function tick(phone = shopeePhone(), serial = 'SERIALA', permissionWaitMs = 5000, unreachable?: string) {
   const staged: string[] = []
   const cleaned: string[] = []
   const screenshots: string[] = []
   const jobsClient = createMobileUploadJobsClient({
     origin: ORIGIN,
     credential: TOKEN,
-    fetch: (url, init) =>
-      handleMobileUploadJobsRequest(new Request(url as string, init), {
+    fetch: async (url, init) =>
+      unreachable && String(init?.body).includes(unreachable) ? new Response('sebentar', { status: 502 }) : handleMobileUploadJobsRequest(new Request(url as string, init), {
         db,
         now: () => clock,
         storageReady: () => true,
@@ -171,6 +171,7 @@ async function tick(phone = shopeePhone(), serial = 'SERIALA', permissionWaitMs 
   const scheduler = createMultiDeviceUploadScheduler({
     jobsClient,
     renewIntervalMs: 0,
+    completeRetryDelaysMs: [1],
     mediaStager: {
       async stageJobMediaToDevice({ jobId, queueId, expectedSerial }) {
         // The same authorised request the real stager starts with.
@@ -528,20 +529,35 @@ describe('uploading with a taught flow', () => {
     ])
   })
 
-  it('falls back to the built-in steps when the layout changes, and asks for calibration when it repeats', async () => {
+  it('stops when the layout changes instead of taking the newest video of the gallery, until it matches again', async () => {
     await goLive()
-    for (const [index, code] of ['002-R', '003-R'].entries()) {
-      expect(await listBrokenFlows(db, WS)).toEqual([])
+    for (const [index, code] of ['002-R', '003-R', '004-R'].entries()) {
       const at = clock + 2 * HOUR
       await addVideo(code, new Date(at).toISOString())
       clock = at + 60_000
       // The taught button is gone; this one the built-in steps know.
       const { phone } = await tick(shopeePhone('Buat Video'))
-      expect(phone.tapped.filter((item) => item === PUBLISH)).toHaveLength(1)
-      expect((await db.select().from(autoScheduleStages))[index]).toMatchObject({ status: 'completed' })
+      expect(phone.tapped).toEqual([])
+      expect((await db.select().from(autoScheduleStages))[index]).toMatchObject({ status: 'failed' })
+      expect(await listBrokenFlows(db, WS)).toHaveLength(index === 0 ? 0 : 1)
     }
-    expect(await listBrokenFlows(db, WS)).toEqual([{ deviceId: 'hp-a', platform: 'shopee', kind: 'upload_post' }])
     expect((await uploadFlow()).versions[0].broken).toMatchObject({ stepId: 'mulai' })
+
+    const at = clock + 2 * HOUR
+    await addVideo('005-R', new Date(at).toISOString())
+    clock = at + 60_000
+    const { phone } = await tick()
+    expect(phone.tapped.filter((item) => item === PUBLISH)).toHaveLength(1)
+    expect(await listBrokenFlows(db, WS)).toEqual([])
+  })
+
+  it('publishes nothing while the website cannot say which steps to use', async () => {
+    await goLive()
+    await addVideo('002-R', new Date(NOW + HOUR).toISOString())
+    clock = NOW + HOUR + 60_000
+    const { phone } = await tick(shopeePhone('Buat Video'), 'SERIALA', 5000, 'get_upload_flow')
+    expect(phone.tapped).toEqual([])
+    expect(await stageOf()).toMatchObject({ status: 'failed' })
   })
 
   it('uses the built-in steps on a phone nobody calibrated', async () => {

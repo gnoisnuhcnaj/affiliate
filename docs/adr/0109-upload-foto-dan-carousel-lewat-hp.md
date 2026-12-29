@@ -19,6 +19,8 @@ Upload lewat HP hanya mendukung satu video. Carousel selalu ditolak karena langk
 8. **Promo aplikasi ditutup sendiri.** Bila langkah menunggu sesuatu dan layar tertutup promo, HP menekan "Lain kali" atau padanannya sekali. Hanya tombol yang seluruh tulisannya cocok.
 9. **Aplikasi yang tidak terbuka dibuka sekali lagi.** Perintah buka bisa dilaporkan berhasil padahal HP tetap di layar utama (terlihat di Galaxy S22 dengan Shopee dan TikTok).
 
+10. **Tidak ada langkah cadangan untuk HP yang sudah dikalibrasi**, mengubah ADR-0098. Langkah bawaan mengambil video terbaru di galeri, yang bisa saja video pribadi. Bila langkah hasil kalibrasi berhenti, rusak, atau tidak bisa diambil dari server, upload gagal sebelum ada yang terbit. Langkah bawaan hanya jalan di HP yang belum punya versi yang dipakai.
+
 ## Konsekuensi
 
 - Langkah awal foto lolos uji di Galaxy S22 pada TikTok dan Instagram (2026-12-29), tanpa menerbitkan apa pun. Posting sungguhan belum diuji.

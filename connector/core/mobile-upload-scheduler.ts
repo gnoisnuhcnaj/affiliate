@@ -1,3 +1,4 @@
+import { setTimeout as wait } from 'node:timers/promises'
 import type { z } from 'zod'
 import type { MobileCalibrationConfig } from '../protocol/mobile-calibration'
 import {
@@ -460,17 +461,25 @@ export function createMultiDeviceUploadScheduler(options: {
     }
   }
 
-  /** The customer's own upload steps for this phone, if any; otherwise the built-in ones run. */
+  /**
+   * The customer's own upload steps for this phone; the built-in ones only run where there are none.
+   * Not knowing is no answer: guessing wrong would take the newest video of somebody's gallery.
+   */
   async function loadUploadFlow(
     job: ClaimedMobileUploadJob,
     signal: AbortSignal,
   ): Promise<ActiveUploadFlow | undefined> {
     if ((job.jobKind ?? 'content_upload') !== 'content_upload') return undefined
     if (!options.jobsClient.getUploadFlow || !isMobileFlowTarget(job.platform, 'upload_post')) return undefined
-    const flow = await options.jobsClient
-      .getUploadFlow({ stageId: job.stageId, deviceSerial: job.deviceSerial, claimToken: job.claimToken }, signal)
-      .catch(() => null)
-    return flow ?? undefined
+    const claim = { stageId: job.stageId, deviceSerial: job.deviceSerial, claimToken: job.claimToken }
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return (await options.jobsClient.getUploadFlow(claim, signal)) ?? undefined
+      } catch (error) {
+        if (attempt >= completeRetryDelaysMs.length || !isRetryableCompleteError(error)) throw error
+        await wait(completeRetryDelaysMs[attempt], undefined, { signal })
+      }
+    }
   }
 
   async function executeClaimedJob(job: ClaimedMobileUploadJob, signal?: AbortSignal): Promise<void> {
@@ -596,6 +605,8 @@ export function createMultiDeviceUploadScheduler(options: {
 
           if (!stageFailed && staged) {
             jobSignal.throwIfAborted()
+            // Before the checkpoint: a failure up to here is known not to have published anything.
+            const flow = await loadUploadFlow(job, jobSignal)
             await options.jobsClient.checkpointJob(
               {
                 stageId: job.stageId,
@@ -608,7 +619,6 @@ export function createMultiDeviceUploadScheduler(options: {
             )
             checkpointedPublishing = true
 
-            const flow = await loadUploadFlow(job, jobSignal)
             const result = await options.uploadDriver(
               job,
               staged,

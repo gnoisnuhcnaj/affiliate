@@ -39,6 +39,9 @@ Video contoh disalin ke galeri HP saat kalibrasi dimulai dan dihapus lagi setela
 
 ### Bila langkahnya tidak cocok lagi
 
+> Diubah ADR-0109 (2026-12-29): HP yang sudah dikalibrasi tidak lagi memakai langkah bawaan sebagai
+> cadangan, juga saat server tidak menjawab. Upload gagal sebelum ada yang terbit.
+
 Alur berhenti sebelum ada yang tayang, jadi Connector mengulang dengan **langkah bawaan** dan jadwal
 tetap punya kesempatan berhasil. Setelah dua kali berturut-turut, alur ditandai rusak di langkah
 itu dan tidak dipakai sampai dikalibrasi ulang. HP terkunci atau logout tidak dihitung dan tidak
