@@ -452,6 +452,34 @@ describe('photo upload flow', () => {
   })
 })
 
+describe('promotions of the app itself', () => {
+  const open: MobileFlowStep[] = [
+    { id: 'tunggu', title: 'Tunggu edit', action: { do: 'wait_for', target: ['exact:Lanjut'] } },
+    { id: 'foto', title: 'Pilih foto', action: { do: 'pick_photos', target: ['exact:ubin'] } },
+    { id: 'caption', title: 'Isi caption', action: { do: 'type_caption', target: ['edittext'] } },
+    { id: 'posting', title: 'Siap posting', action: { do: 'publish', target: ['exact:Bagikan'] } },
+  ]
+  const edit: FakeScreen = [{ text: 'Lanjut' }, { text: 'ubin' }, { type: 'EditText', text: 'Halo semua', at: [540, 900] }, { text: 'Bagikan', at: [540, 2300] }]
+  const start = (promo: string) => {
+    const phone = createFakePhone({ start: 'promo', screens: { promo: [{ text: 'Coba pintasan kamera baru' }, { text: promo }], edit }, routes: { [`tap:${promo}`]: 'edit' } })
+    const run = createUploadFlowPreparer(phone.invoke, { stepDelayMs: 0, findTimeoutMs: 0 })
+    const job = { platform: 'instagram', deviceName: 'HP 1', deviceSerial: 'HP1', caption: 'Halo semua', productNames: [] }
+    return { phone, result: run(job as unknown as Parameters<typeof run>[0], ['01_a.jpg'], { steps: open.map((step) => (step.id === 'tunggu' ? { ...step, action: { do: 'wait_for', target: ['exact:Lanjut'], timeoutMs: 1000 } } : step)) }) }
+  }
+
+  it('are waved away when they cover the screen a step waits for', async () => {
+    const { phone, result } = start('Lain kali')
+    expect((await result).outcome.ok).toBe(true)
+    expect(phone.tapped[0]).toBe('Lain kali')
+  })
+
+  it('never lead to pressing a longer text that only contains those words', async () => {
+    const { phone, result } = start('Lain kali beli dua ya')
+    expect((await result).outcome).toMatchObject({ ok: false, failedStepId: 'tunggu' })
+    expect(phone.tapped).toEqual([])
+  })
+})
+
 describe('opening an app', () => {
   it('tries again only when the phone stayed on its home screen', async () => {
     const launches = async (fronts: string[]) => {

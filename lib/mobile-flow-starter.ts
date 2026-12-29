@@ -37,6 +37,36 @@ const DURATION = 're:\\b\\d{1,2}:\\d{2}\\b'
 
 const CLOSE_KEYBOARD: MobileFlowStep = { id: 'tutup-keyboard', title: 'Tutup keyboard', action: { do: 'back' } }
 
+/**
+ * The connector copies the media of one job into an album of its own. Opening it first keeps the
+ * private pictures and videos of the phone's owner out of reach (ADR-0109).
+ */
+const OUR_ALBUM: MobileFlowStep = {
+  id: 'album-livou',
+  title: 'Pilih album Livou',
+  action: { do: 'tap', target: [`exact:${DEVICE_ALBUM_NAME}`] },
+}
+
+const OPEN_TIKTOK_ALBUMS: MobileFlowStep = {
+  id: 'buka-album',
+  title: 'Buka daftar album',
+  action: { do: 'tap', target: ['com.ss.android.ugc.trill:id/tv_title', 'exact:Terbaru', 'exact:Recents', 'exact:Recent'] },
+}
+
+const OPEN_INSTAGRAM_ALBUMS: MobileFlowStep = {
+  id: 'buka-album',
+  title: 'Buka daftar album',
+  action: { do: 'tap', target: ['com.instagram.android:id/gallery_folder_menu_tv', 'exact:Terbaru', 'exact:Recents'] },
+}
+
+/** Instagram writes the caption on a page of its own; its tick leads back to the share button. */
+const CLOSE_INSTAGRAM_CAPTION: MobileFlowStep = {
+  id: 'selesai-caption',
+  title: 'Tutup halaman caption bila terbuka',
+  optional: true,
+  action: { do: 'tap', target: ['exact:Selesai', 'exact:Done', 'exact:OK'] },
+}
+
 const SUGGESTED_UPLOAD_STEPS: Record<MobileMcpPlatform, readonly MobileFlowStep[]> = {
   shopee: [
     {
@@ -58,6 +88,12 @@ const SUGGESTED_UPLOAD_STEPS: Record<MobileMcpPlatform, readonly MobileFlowStep[
         target: ['com.shopee.id:id/ll_gallery_entrance', 'com.shopee.id:id/tv_gallery_entrance'],
       },
     },
+    {
+      id: 'buka-album',
+      title: 'Buka daftar album',
+      action: { do: 'tap', target: ['com.shopee.id:id/lyt_pick_title', 'com.shopee.id:id/tv_pick_title'] },
+    },
+    OUR_ALBUM,
     { id: 'tab-video', title: 'Pilih tab Video', optional: true, action: { do: 'tap', target: ['exact:Video'] } },
     { id: 'pilih-video', title: 'Pilih video', action: { do: 'pick_media' } },
     {
@@ -155,6 +191,8 @@ const SUGGESTED_UPLOAD_STEPS: Record<MobileMcpPlatform, readonly MobileFlowStep[
         target: ['com.ss.android.ugc.trill:id/upload_hot_area', 'exact:Unggah', 'exact:Upload', 'exact:Album'],
       },
     },
+    OPEN_TIKTOK_ALBUMS,
+    OUR_ALBUM,
     { id: 'tab-video', title: 'Pilih tab Video', action: { do: 'tap', target: ['exact:Videos', 'exact:Video'] } },
     // The "All" tab sometimes lists photos only. A duration label is something no photo has.
     {
@@ -232,6 +270,8 @@ const SUGGESTED_UPLOAD_STEPS: Record<MobileMcpPlatform, readonly MobileFlowStep[
       optional: true,
       action: { do: 'tap', target: ['com.instagram.android:id/cam_dest_clips', 'exact:REEL', 'exact:Reel'] },
     },
+    OPEN_INSTAGRAM_ALBUMS,
+    OUR_ALBUM,
     {
       id: 'pilih-video',
       title: 'Pilih video',
@@ -269,6 +309,7 @@ const SUGGESTED_UPLOAD_STEPS: Record<MobileMcpPlatform, readonly MobileFlowStep[
       action: { do: 'type_caption', target: ['com.instagram.android:id/caption_input_text_view', 'edittext'] },
     },
     CLOSE_KEYBOARD,
+    CLOSE_INSTAGRAM_CAPTION,
     {
       id: 'siap-posting',
       title: 'Siap di tombol Bagikan',
@@ -313,21 +354,11 @@ function pickSteps(platform: MobileMcpPlatform, ids: readonly string[]): MobileF
   return SUGGESTED_UPLOAD_STEPS[platform].filter((step) => ids.includes(step.id))
 }
 
-const OUR_ALBUM: MobileFlowStep = {
-  id: 'album-livou',
-  title: 'Pilih album Livou',
-  action: { do: 'tap', target: [`exact:${DEVICE_ALBUM_NAME}`] },
-}
-
 /** Photos take another way through the same apps (ADR-0109). Proven on a Galaxy S22. */
 const SUGGESTED_PHOTO_STEPS: Partial<Record<MobileMcpPlatform, readonly MobileFlowStep[]>> = {
   tiktok: [
     ...pickSteps('tiktok', ['buat-video', 'buka-galeri']),
-    {
-      id: 'buka-album',
-      title: 'Buka daftar album',
-      action: { do: 'tap', target: ['com.ss.android.ugc.trill:id/tv_title', 'exact:Terbaru', 'exact:Recents', 'exact:Recent'] },
-    },
+    OPEN_TIKTOK_ALBUMS,
     OUR_ALBUM,
     // On from the start on the phone we know, where pressing it would switch it off.
     {
@@ -369,11 +400,7 @@ const SUGGESTED_PHOTO_STEPS: Partial<Record<MobileMcpPlatform, readonly MobileFl
       optional: true,
       action: { do: 'tap', target: ['com.instagram.android:id/cam_dest_feed'], unlessSelected: true },
     },
-    {
-      id: 'buka-album',
-      title: 'Buka daftar album',
-      action: { do: 'tap', target: ['com.instagram.android:id/gallery_folder_menu_tv', 'exact:Terbaru', 'exact:Recents'] },
-    },
+    OPEN_INSTAGRAM_ALBUMS,
     OUR_ALBUM,
     // Instagram cuts a 4:5 photo square, and hides this button once several can be picked.
     {
@@ -407,13 +434,7 @@ const SUGGESTED_PHOTO_STEPS: Partial<Record<MobileMcpPlatform, readonly MobileFl
       action: { do: 'tap', target: ['com.instagram.android:id/next_button_textview', 'exact:Selanjutnya', 'exact:Berikutnya', 'exact:Next'] },
     },
     ...pickSteps('instagram', ['tutup-tips', 'isi-caption', 'tutup-keyboard']),
-    // The caption has a page of its own here; its tick leads back to the share button.
-    {
-      id: 'selesai-caption',
-      title: 'Tutup halaman caption bila terbuka',
-      optional: true,
-      action: { do: 'tap', target: ['exact:Selesai', 'exact:Done', 'exact:OK'] },
-    },
+    CLOSE_INSTAGRAM_CAPTION,
     ...pickSteps('instagram', ['siap-posting']),
   ],
 }

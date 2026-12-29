@@ -103,6 +103,12 @@ interface FlowPlay {
   upload?: Pick<MobileFlowUpload, 'caption' | 'productNames'> & { mediaFileNames: readonly string[] }
 }
 
+/**
+ * How apps let you wave away their own promotions, which show up on any screen and any day. Only the
+ * whole label counts, so words inside a caption or a comment are never pressed.
+ */
+const PROMO_DISMISS_LABEL = /^(?:lain kali|nanti saja|jangan sekarang|mungkin nanti|not now|maybe later)$/i
+
 /** The screen did not offer what the step describes: this is what recalibration fixes. */
 class FlowStepError extends Error {}
 
@@ -321,10 +327,24 @@ function createFlowPlayer(invokeTool: MobileToolInvoker, options?: FlowEngineOpt
       missing: string,
     ): Promise<T> {
       const startedAt = Date.now() - waitedMs
+      let promoClosed = false
       for (;;) {
         const elements = await look()
         const hit = pick(elements)
         if (hit !== null) return hit
+        const promo = promoClosed
+          ? undefined
+          : elements.find(
+              (element) =>
+                isTappable(element) &&
+                [element.text, element.label].some((label) => PROMO_DISMISS_LABEL.test(label.trim())),
+            )
+        if (promo) {
+          promoClosed = true
+          await tap(promo)
+          await delay(stepDelayMs, signal)
+          continue
+        }
         if (Date.now() - waitedMs - startedAt >= timeoutMs) {
           if (isPlatformLoginWall(elements, run.platform, calibration)) {
             throw new FlowDeviceError('Aplikasi meminta login. Masuk dulu di HP ini')
