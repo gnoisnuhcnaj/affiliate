@@ -137,7 +137,7 @@ Section 7 repairs a *selector* inside a built-in script. A **phone flow** is a w
 
 Reading flows only navigate and read. Steps that would like, follow, comment, buy, edit, or delete are rejected when saved and again on the phone.
 
-For `upload_photos` (ADR-0109), on top of the rules below: open the album **Livou**, which holds only the photos of this Content, turn on selecting several, then use one `pick_photos` step. Never select photos from another album: they are private. Its target is what to press on a single tile, such as the selection circle, and must match every tile. Set `firstPicked: true` when the app picked the newest photo by itself. Check the slide order on the last screen.
+For `upload_photos` (ADR-0109), on top of the rules below: open our own album (see below), turn on selecting several, then use one `pick_photos` step. Never select photos from another album: they are private. Its target is what to press on a single tile, such as the selection circle, and must match every tile. Set `firstPicked: true` when the app picked the newest photo by itself. Check the slide order on the last screen.
 
 For `upload_post` (ADR-0098):
 - Wait until `livou_get_phone_flows` shows `run.mediaReady: true`; the connector is copying the example video to the gallery.
@@ -145,6 +145,7 @@ For `upload_post` (ADR-0098):
 - Practise with the caption and products of `sampleUpload`, but never write them into the steps. Only Shopee attaches products; mark those steps with `each: "product"`.
 - **Never press the publish button.** Describe it in the last step with `publish`. During calibration the server refuses such taps, and every tap costs one extra screen read.
 - Leave the app without saving a draft when you are done.
+- Open our own album before picking (`buka-album`, `album-livou`). It is named after the account that posts, or `KontenUji` while exploring by hand, and holds only the media of this Content. Write its name as `exact:{album}` in a step. Everything else in the gallery is private.
 - Pick the video by something a photo does not have, such as its duration label. The first tile of a mixed gallery can be a photo.
 - Reopen the app after stopping halfway and press create once more: Instagram then offers the unfinished draft, and scheduled uploads meet the same question.
 - Look for things the app adds by itself (TikTok lays a song over the video) and remove them in an optional step.

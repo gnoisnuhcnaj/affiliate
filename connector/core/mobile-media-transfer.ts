@@ -313,7 +313,7 @@ async function streamResponseToFile(
 
 /**
  * Stages media from the authenticated bridge endpoint (Cloudflare R2 proxy) into
- * an isolated Windows temp folder, pushes it to `/sdcard/DCIM/LivouUpload/<jobId>/Livou/`,
+ * an isolated Windows temp folder, pushes it to `/sdcard/DCIM/LivouUpload/<jobId>/<album>/`,
  * verifies remote byte sizes, indexes Android MediaStore, and cleans up afterwards.
  */
 export function createMobileMediaStager(options: {
@@ -387,6 +387,8 @@ export function createMobileMediaStager(options: {
     jobId: string
     queueId: string
     expectedSerial: string
+    /** The account that posts; the album on the phone is called after it. */
+    username?: string
     signal?: AbortSignal
   }): Promise<StagedJobMedia> {
     const safeJobId = safeJobFolderSegment(input.jobId)
@@ -498,7 +500,7 @@ export function createMobileMediaStager(options: {
         timeoutMs: 15_000,
         signal: externalSignal,
       })
-      await runAdb(['-s', serial, 'shell', 'mkdir', '-p', deviceAlbumDirectory(safeJobId)], {
+      await runAdb(['-s', serial, 'shell', 'mkdir', '-p', deviceAlbumDirectory(safeJobId, input.username)], {
         timeoutMs: 15_000,
         signal: externalSignal,
       })
@@ -509,7 +511,7 @@ export function createMobileMediaStager(options: {
         externalSignal?.throwIfAborted()
         // Their clock counts in seconds; two files in the same one would swap places at random.
         if (stagedItems.length > 0) await wait(1_000 - (Date.now() % 1_000), undefined, { signal: externalSignal })
-        const remotePath = deviceMediaFilePath(safeJobId, file.fileName)
+        const remotePath = deviceMediaFilePath(safeJobId, file.fileName, input.username)
         await runAdb(['-s', serial, 'push', file.localPath, remotePath], {
           timeoutMs: 180_000,
           signal: externalSignal,

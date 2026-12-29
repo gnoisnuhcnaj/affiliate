@@ -1,8 +1,27 @@
 import { z } from 'zod'
 
 export const DEVICE_UPLOAD_BASE_DIR = '/sdcard/DCIM/LivouUpload'
-/** Galleries name an album after its folder, so this one holds nothing but the files of one job. */
-export const DEVICE_ALBUM_NAME = 'Livou'
+/** Used while practising without an account, and by an agent that explores by hand. */
+export const PRACTICE_ALBUM = 'KontenUji'
+/** Steps write this instead of a name, because the album is called after the account that posts. */
+export const ALBUM_TOKEN = '{album}'
+/** Flows taught before 2026-12-30 still ask for the album by the one name it had then. */
+const FORMER_ALBUM_TARGET = 'exact:Livou'
+
+/**
+ * Galleries name an album after its folder, so this one holds nothing but the files of one job. The
+ * name is what a person sees in the app, and it keeps two accounts on one phone apart.
+ */
+export function deviceAlbumName(username: string | undefined): string {
+  // A leading dot would hide the folder from every gallery.
+  return (username ?? '').replace(/[^A-Za-z0-9._-]/g, '').replace(/^[._-]+/, '').slice(0, 60) || PRACTICE_ALBUM
+}
+
+/** The target of a step with the real album name filled in. */
+export function resolveAlbumTarget(pattern: string, album: string): string {
+  return pattern === FORMER_ALBUM_TARGET ? `exact:${album}` : pattern.replaceAll(ALBUM_TOKEN, album)
+}
+
 export const MAX_MEDIA_ITEM_BYTES = 250 * 1024 * 1024
 export const MAX_MEDIA_ITEMS_PER_JOB = 35
 
@@ -52,16 +71,16 @@ export function buildDeviceMediaFileName(index: number, objectKey: string): stri
 }
 
 /** The album folder of one job. Removing the job folder takes it along. */
-export function deviceAlbumDirectory(jobId: string): string {
-  return `${deviceUploadDirectory(jobId)}/${DEVICE_ALBUM_NAME}`
+export function deviceAlbumDirectory(jobId: string, username?: string): string {
+  return `${deviceUploadDirectory(jobId)}/${deviceAlbumName(username)}`
 }
 
-/** Build a verified Android device file path under `/sdcard/DCIM/LivouUpload/<jobId>/Livou/`. */
-export function deviceMediaFilePath(jobId: string, fileName: string): string {
+/** Build a verified Android device file path under `/sdcard/DCIM/LivouUpload/<jobId>/<album>/`. */
+export function deviceMediaFilePath(jobId: string, fileName: string, username?: string): string {
   if (!DEVICE_FILE_NAME_PATTERN.test(fileName)) {
     throw new Error('Invalid device media file name')
   }
-  return `${deviceAlbumDirectory(jobId)}/${fileName}`
+  return `${deviceAlbumDirectory(jobId, username)}/${fileName}`
 }
 
 export const mobileUploadMediaItemSchema = z.strictObject({

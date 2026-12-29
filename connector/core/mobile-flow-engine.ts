@@ -20,7 +20,7 @@ import {
   type MobileFlowStep,
   type MobileFlowUpload,
 } from '../protocol/mobile-flow'
-import { DEVICE_ALBUM_NAME } from '../protocol/mobile-upload-media'
+import { deviceAlbumName, resolveAlbumTarget } from '../protocol/mobile-upload-media'
 import {
   canonicalProfileUrl,
   delay,
@@ -100,8 +100,17 @@ interface FlowPlay {
   steps: readonly MobileFlowStep[]
   post?: MobileFlowPost
   /** File names in the order they have to appear in the post. */
-  upload?: Pick<MobileFlowUpload, 'caption' | 'productNames'> & { mediaFileNames: readonly string[] }
+  upload?: Pick<MobileFlowUpload, 'caption' | 'productNames'> & {
+    mediaFileNames: readonly string[]
+    album: string
+  }
 }
+
+/**
+ * How apps let you wave away their own promotions, which show up on any screen and any day. Only the
+ * whole label counts, so words inside a caption or a comment are never pressed.
+ */
+const PROMO_DISMISS_LABEL = /^(?:lain kali|nanti saja|jangan sekarang|mungkin nanti|not now|maybe later)$/i
 
 /** The screen did not offer what the step describes: this is what recalibration fixes. */
 class FlowStepError extends Error {}
@@ -117,6 +126,12 @@ function readPermissionQuestion(elements: readonly ScreenElement[]): string | nu
   if (asked.length === 0) return null
   const message = asked.find(({ identifier }) => identifier.includes(':id/permission_message'))
   return (message?.text || message?.label || 'Izin aplikasi').trim().slice(0, 150)
+}
+
+function withAlbum(step: MobileFlowStep, album: string): MobileFlowStep {
+  if (!('target' in step.action) || !step.action.target) return step
+  const target = step.action.target.map((pattern) => resolveAlbumTarget(pattern, album))
+  return { ...step, action: { ...step.action, target } as MobileFlowAction }
 }
 
 function matchTarget(
@@ -321,10 +336,24 @@ function createFlowPlayer(invokeTool: MobileToolInvoker, options?: FlowEngineOpt
       missing: string,
     ): Promise<T> {
       const startedAt = Date.now() - waitedMs
+      let promoClosed = false
       for (;;) {
         const elements = await look()
         const hit = pick(elements)
         if (hit !== null) return hit
+        const promo = promoClosed
+          ? undefined
+          : elements.find(
+              (element) =>
+                isTappable(element) &&
+                [element.text, element.label].some((label) => PROMO_DISMISS_LABEL.test(label.trim())),
+            )
+        if (promo) {
+          promoClosed = true
+          await tap(promo)
+          await delay(stepDelayMs, signal)
+          continue
+        }
         if (Date.now() - waitedMs - startedAt >= timeoutMs) {
           if (isPlatformLoginWall(elements, run.platform, calibration)) {
             throw new FlowDeviceError('Aplikasi meminta login. Masuk dulu di HP ini')
@@ -532,11 +561,12 @@ function createFlowPlayer(invokeTool: MobileToolInvoker, options?: FlowEngineOpt
           return undefined
         }
         case 'pick_photos': {
-          const count = requireUpload().mediaFileNames.length
+          const { mediaFileNames, album } = requireUpload()
+          const count = mediaFileNames.length
           const tiles = await find(
             (elements) => findPhotoTiles(elements, action.target, count),
             findTimeoutMs,
-            `Album ${DEVICE_ALBUM_NAME} harus terbuka dan berisi tepat ${count} foto`,
+            `Album ${album} harus terbuka dan berisi tepat ${count} foto`,
           )
           for (let index = action.firstPicked ? 1 : 0; index < count; index += 1) {
             // A tray with the chosen photos can push the grid, so look again before every press.
@@ -717,17 +747,19 @@ export function createUploadFlowPreparer(
 ): UploadFlowPreparer {
   const play = createFlowPlayer(invokeTool, options)
   return async (job, mediaFileNames, session, signal) => {
+    const album = deviceAlbumName(job.expectedUsername)
     const { outcome, publishButton } = await play(
       {
         kind: session.steps.some((step) => step.action.do === 'pick_photos') ? 'upload_photos' : 'upload_post',
         platform: job.platform,
         deviceName: job.deviceName,
         deviceSerial: job.deviceSerial,
-        steps: session.steps,
+        steps: session.steps.map((step) => withAlbum(step, album)),
         upload: {
           caption: job.caption,
           productNames: flowNeedsProducts(job.platform) ? job.productNames : [],
           mediaFileNames,
+          album,
         },
       },
       { signal, onStep: session.onStep },

@@ -9,6 +9,7 @@ import {
   type MobileFlowStep,
 } from '@/connector/protocol/mobile-flow'
 import { confirmAppLaunches } from '@/connector/core/mobile-platform-uploader'
+import { deviceAlbumName, resolveAlbumTarget } from '@/connector/protocol/mobile-upload-media'
 import { createFakePhone, type FakeScreen } from './helpers/fake-phone'
 
 const POST: MobileFlowPost = {
@@ -430,7 +431,7 @@ describe('photo upload flow', () => {
   it('touches nothing when the screen shows a photo too many or too few', async () => {
     for (const options of [{ extra: true }, { missing: true }]) {
       const { places, result } = pick(options)
-      expect((await result).outcome).toMatchObject({ ok: false, failedStepId: 'foto', message: 'Album Livou harus terbuka dan berisi tepat 3 foto' })
+      expect((await result).outcome).toMatchObject({ ok: false, failedStepId: 'foto', message: 'Album KontenUji harus terbuka dan berisi tepat 3 foto' })
       expect(places).toEqual([])
     }
   })
@@ -452,6 +453,34 @@ describe('photo upload flow', () => {
   })
 })
 
+describe('promotions of the app itself', () => {
+  const open: MobileFlowStep[] = [
+    { id: 'tunggu', title: 'Tunggu edit', action: { do: 'wait_for', target: ['exact:Lanjut'] } },
+    { id: 'foto', title: 'Pilih foto', action: { do: 'pick_photos', target: ['exact:ubin'] } },
+    { id: 'caption', title: 'Isi caption', action: { do: 'type_caption', target: ['edittext'] } },
+    { id: 'posting', title: 'Siap posting', action: { do: 'publish', target: ['exact:Bagikan'] } },
+  ]
+  const edit: FakeScreen = [{ text: 'Lanjut' }, { text: 'ubin' }, { type: 'EditText', text: 'Halo semua', at: [540, 900] }, { text: 'Bagikan', at: [540, 2300] }]
+  const start = (promo: string) => {
+    const phone = createFakePhone({ start: 'promo', screens: { promo: [{ text: 'Coba pintasan kamera baru' }, { text: promo }], edit }, routes: { [`tap:${promo}`]: 'edit' } })
+    const run = createUploadFlowPreparer(phone.invoke, { stepDelayMs: 0, findTimeoutMs: 0 })
+    const job = { platform: 'instagram', deviceName: 'HP 1', deviceSerial: 'HP1', caption: 'Halo semua', productNames: [] }
+    return { phone, result: run(job as unknown as Parameters<typeof run>[0], ['01_a.jpg'], { steps: open.map((step) => (step.id === 'tunggu' ? { ...step, action: { do: 'wait_for', target: ['exact:Lanjut'], timeoutMs: 1000 } } : step)) }) }
+  }
+
+  it('are waved away when they cover the screen a step waits for', async () => {
+    const { phone, result } = start('Lain kali')
+    expect((await result).outcome.ok).toBe(true)
+    expect(phone.tapped[0]).toBe('Lain kali')
+  })
+
+  it('never lead to pressing a longer text that only contains those words', async () => {
+    const { phone, result } = start('Lain kali beli dua ya')
+    expect((await result).outcome).toMatchObject({ ok: false, failedStepId: 'tunggu' })
+    expect(phone.tapped).toEqual([])
+  })
+})
+
 describe('opening an app', () => {
   it('tries again only when the phone stayed on its home screen', async () => {
     const launches = async (fronts: string[]) => {
@@ -468,5 +497,19 @@ describe('opening an app', () => {
     // A slow start is not a failed one.
     expect(await launches([home, 'Foreground app: Shopee (com.shopee.id), activity: HomeActivity'])).toBe(1)
     expect(await launches(['Foreground app: Izin (com.google.android.permissioncontroller), activity: x'])).toBe(1)
+  })
+})
+
+describe('the album of an upload', () => {
+  it('is named after the account that posts, in a form every phone accepts as a folder', () => {
+    expect(deviceAlbumName('@sliceoflivou')).toBe('sliceoflivou')
+    expect(deviceAlbumName('.Toko Baju_01/../x')).toBe('TokoBaju_01..x')
+    for (const nobody of [undefined, '', '@', '日本']) expect(deviceAlbumName(nobody)).toBe('KontenUji')
+  })
+
+  it('is filled in where a step names it, also in steps taught under the former name', () => {
+    expect(resolveAlbumTarget('exact:{album}', 'claryna.a')).toBe('exact:claryna.a')
+    expect(resolveAlbumTarget('exact:Livou', 'claryna.a')).toBe('exact:claryna.a')
+    expect(resolveAlbumTarget('exact:Livou Store', 'claryna.a')).toBe('exact:Livou Store')
   })
 })
