@@ -319,7 +319,7 @@ const OUR_ALBUM: MobileFlowStep = {
   action: { do: 'tap', target: [`exact:${DEVICE_ALBUM_NAME}`] },
 }
 
-/** Photos take another way through the same apps (ADR-0109). Seen on a Galaxy S22 up to the editor. */
+/** Photos take another way through the same apps (ADR-0109). Proven on a Galaxy S22. */
 const SUGGESTED_PHOTO_STEPS: Partial<Record<MobileMcpPlatform, readonly MobileFlowStep[]>> = {
   tiktok: [
     ...pickSteps('tiktok', ['buat-video', 'buka-galeri']),
@@ -351,7 +351,15 @@ const SUGGESTED_PHOTO_STEPS: Partial<Record<MobileMcpPlatform, readonly MobileFl
       // The button counts along, as in "Berikutnya (5)".
       action: { do: 'tap', target: ['com.ss.android.ugc.trill:id/ztv', 're:^\\s*(berikutnya|next) \\(\\d+\\)', 'exact:Berikutnya', 'exact:Next'] },
     },
-    ...pickSteps('tiktok', ['tunggu-edit', 'lanjut-edit', 'isi-caption', 'tutup-keyboard', 'siap-posting']),
+    ...pickSteps('tiktok', ['tunggu-edit', 'lanjut-edit']),
+    // Photo posts have a title above the description, and neither field says which one it is. Better
+    // to stop on another app version than to put the whole caption in the short title.
+    {
+      id: 'isi-caption',
+      title: 'Isi deskripsi',
+      action: { do: 'type_caption', target: ['com.ss.android.ugc.trill:id/ixs', 're:buat deskripsi'] },
+    },
+    ...pickSteps('tiktok', ['tutup-keyboard', 'siap-posting']),
   ],
   instagram: [
     ...pickSteps('instagram', ['buat-reel']).map((step) => ({ ...step, id: 'buat-postingan' })),
@@ -367,6 +375,13 @@ const SUGGESTED_PHOTO_STEPS: Partial<Record<MobileMcpPlatform, readonly MobileFl
       action: { do: 'tap', target: ['com.instagram.android:id/gallery_folder_menu_tv', 'exact:Terbaru', 'exact:Recents'] },
     },
     OUR_ALBUM,
+    // Instagram cuts a 4:5 photo square, and hides this button once several can be picked.
+    {
+      id: 'potongan-asli',
+      title: 'Pakai ukuran asli foto, tidak dipotong persegi',
+      optional: true,
+      action: { do: 'tap', target: ['com.instagram.android:id/croptype_toggle_button', 'exact:Ubah potongan'] },
+    },
     {
       id: 'pilih-banyak',
       title: 'Nyalakan pilih beberapa',
@@ -391,7 +406,15 @@ const SUGGESTED_PHOTO_STEPS: Partial<Record<MobileMcpPlatform, readonly MobileFl
       title: 'Lanjut dari edit foto',
       action: { do: 'tap', target: ['com.instagram.android:id/next_button_textview', 'exact:Selanjutnya', 'exact:Berikutnya', 'exact:Next'] },
     },
-    ...pickSteps('instagram', ['tutup-tips', 'isi-caption', 'tutup-keyboard', 'siap-posting']),
+    ...pickSteps('instagram', ['tutup-tips', 'isi-caption', 'tutup-keyboard']),
+    // The caption has a page of its own here; its tick leads back to the share button.
+    {
+      id: 'selesai-caption',
+      title: 'Tutup halaman caption bila terbuka',
+      optional: true,
+      action: { do: 'tap', target: ['exact:Selesai', 'exact:Done', 'exact:OK'] },
+    },
+    ...pickSteps('instagram', ['siap-posting']),
   ],
 }
 

@@ -19,7 +19,7 @@ Upload lewat HP hanya mendukung satu video. Carousel selalu ditolak karena langk
 
 ## Konsekuensi
 
-- Langkah awal foto berasal dari layar Galaxy S22 sampai halaman edit; halaman setelahnya masih mengikuti alur video.
+- Langkah awal foto lolos uji di Galaxy S22 pada TikTok dan Instagram (2026-12-29), tanpa menerbitkan apa pun. Posting sungguhan belum diuji.
 - Semua foto harus terlihat di satu layar album: 9 di TikTok, sekitar 11 di Instagram.
 - Instagram tidak menulis nomor yang bisa dibaca, jadi orang memeriksa urutannya sebelum menekan Pakai versi ini.
 - Aplikasi PC versi lama tidak mengenal alur ini. Selama belum diperbarui, carousel gagal dengan aman.
