@@ -95,9 +95,9 @@ const STEP_PROPERTY = {
       description:
         [
           'One allowed action.',
-          'Every kind: tap {target} | wait_for {target, timeoutMs?} | wait {ms} | scroll {direction: "up"|"down", times?} where down reveals content further below | back | close_popup {target?}.',
+          'Every kind: tap {target, unlessSelected?} (unlessSelected skips a switch that is already on) | wait_for {target, timeoutMs?} | wait {ms} | scroll {direction: "up"|"down", times?} where down reveals content further below | back | close_popup {target?}.',
           'read_metrics: open_app | open_post (opens the post link) | open_profile | tap_post (taps the tile whose text contains the caption) | read {metric, target, number?} where number says where the figure sits relative to the matched element: self (default), above, below, left, right.',
-          'upload_photos: pick_photos {target, firstPicked?} (presses the newest photos in the right order; target is what to press on one tile, such as its selection circle, and every tile must match it; firstPicked is true when the app already picked the newest one by itself) | type_caption | publish.',
+          'upload_photos: pick_photos {target, firstPicked?} (presses every photo of the album Livou in the right order, and refuses when the screen shows any other number of photos; target is what to press on one tile, such as its selection circle, and every tile must match it; firstPicked is true when the app already picked the newest one by itself) | type_caption | publish.',
           'upload_post: pick_media {target?} (the video that was just copied) | type_caption {target} | type_product {target} (types the product name in a search field and submits) | tap_product {target?} (target is the add button; the one closest to the matching product title is pressed) | publish {target}, always last, only says where the publish button is and never presses it.',
         ].join(' '),
       properties: {
@@ -113,6 +113,7 @@ const STEP_PROPERTY = {
         metric: { type: 'string', enum: [...FLOW_METRICS] },
         number: { type: 'string', enum: ['self', 'above', 'below', 'left', 'right'] },
         firstPicked: { type: 'boolean' },
+        unlessSelected: { type: 'boolean' },
       },
       required: ['do'],
       additionalProperties: false,
@@ -266,7 +267,7 @@ const CALIBRATION_RULES: Record<MobileFlowKind, readonly string[]> = {
     'Compare every number you read with what the screen shows before saving.',
   ],
   upload_photos: uploadRules(
-    'Turn on selecting several photos before pick_photos, on the tab that lists photos only. The photos lie in the gallery with the first slide first. Check on the last screen that all of them are there and in that order.',
+    'Open the album Livou first and turn on selecting several photos, then pick_photos. That album holds only the photos of this Content, first slide first; never select photos from any other album, they are private. Check on the last screen that all of them are there and in that order.',
   ),
   upload_post: uploadRules(),
 }

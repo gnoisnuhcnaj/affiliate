@@ -7,6 +7,7 @@ export interface FakeElement {
   type?: string
   at?: [x: number, y: number]
   size?: [width: number, height: number]
+  checked?: boolean
 }
 
 export type FakeScreen = FakeElement[]
@@ -78,6 +79,7 @@ export function createFakePhone(setup: {
                 text: element.text ?? '',
                 label: element.label ?? '',
                 identifier: element.id ?? '',
+                ...(element.checked ? { checked: true } : {}),
                 coordinates: { x: at[0] - size[0] / 2, y: at[1] - size[1] / 2, width: size[0], height: size[1] },
               }
             }),

@@ -1,6 +1,8 @@
 import { z } from 'zod'
 
 export const DEVICE_UPLOAD_BASE_DIR = '/sdcard/DCIM/LivouUpload'
+/** Galleries name an album after its folder, so this one holds nothing but the files of one job. */
+export const DEVICE_ALBUM_NAME = 'Livou'
 export const MAX_MEDIA_ITEM_BYTES = 250 * 1024 * 1024
 export const MAX_MEDIA_ITEMS_PER_JOB = 35
 
@@ -49,12 +51,17 @@ export function buildDeviceMediaFileName(index: number, objectKey: string): stri
   return `${String(index + 1).padStart(2, '0')}_item.${ext}`
 }
 
-/** Build a verified Android device file path under `/sdcard/DCIM/LivouUpload/<jobId>/`. */
+/** The album folder of one job. Removing the job folder takes it along. */
+export function deviceAlbumDirectory(jobId: string): string {
+  return `${deviceUploadDirectory(jobId)}/${DEVICE_ALBUM_NAME}`
+}
+
+/** Build a verified Android device file path under `/sdcard/DCIM/LivouUpload/<jobId>/Livou/`. */
 export function deviceMediaFilePath(jobId: string, fileName: string): string {
   if (!DEVICE_FILE_NAME_PATTERN.test(fileName)) {
     throw new Error('Invalid device media file name')
   }
-  return `${deviceUploadDirectory(jobId)}/${fileName}`
+  return `${deviceAlbumDirectory(jobId)}/${fileName}`
 }
 
 export const mobileUploadMediaItemSchema = z.strictObject({

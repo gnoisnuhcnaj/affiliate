@@ -395,6 +395,7 @@ export interface ScreenElement {
   height?: number
   disabled?: boolean
   selected?: boolean
+  checked?: boolean
 }
 
 export function extractResultText(result: CallToolResult): string {
@@ -497,6 +498,7 @@ function parseJsonElementList(parsed: unknown): ScreenElement[] {
     const ref = typeof record.ref === 'string' && record.ref.trim() ? record.ref.trim() : undefined
     const disabled = record.enabled === false || record.disabled === true
     const selected = record.selected === true
+    const checked = record.checked === true
     elements.push({
       ref,
       text: typeof record.text === 'string' ? record.text : '',
@@ -521,6 +523,7 @@ function parseJsonElementList(parsed: unknown): ScreenElement[] {
       height,
       ...(disabled ? { disabled: true } : {}),
       ...(selected ? { selected: true } : {}),
+      ...(checked ? { checked: true } : {}),
     })
   }
   return elements

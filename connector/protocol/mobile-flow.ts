@@ -67,7 +67,12 @@ export const mobileFlowActionSchema = z.discriminatedUnion('do', [
   z.strictObject({ do: z.literal('open_app') }),
   z.strictObject({ do: z.literal('open_post') }),
   z.strictObject({ do: z.literal('open_profile') }),
-  z.strictObject({ do: z.literal('tap'), target: locatorSchema }),
+  z.strictObject({
+    do: z.literal('tap'),
+    target: locatorSchema,
+    /** For a switch that some phones already have on: pressing it then would turn it off. */
+    unlessSelected: z.boolean().optional(),
+  }),
   z.strictObject({ do: z.literal('tap_post') }),
   z.strictObject({
     do: z.literal('wait_for'),
@@ -92,8 +97,9 @@ export const mobileFlowActionSchema = z.discriminatedUnion('do', [
   /** Picks the video the connector just copied to the gallery. */
   z.strictObject({ do: z.literal('pick_media'), target: locatorSchema.optional() }),
   /**
-   * Picks every photo the connector just copied, in order; they are the newest in the gallery.
-   * The target is what to press on one tile, and every tile has it.
+   * Picks every photo the connector just copied, in order. Only works inside the album of that name:
+   * one photo more on the screen, such as somebody's private one, stops the flow. The target is what
+   * to press on one tile, and every tile has it.
    */
   z.strictObject({
     do: z.literal('pick_photos'),

@@ -6,6 +6,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 import {
   MAX_MEDIA_ITEM_BYTES,
   buildDeviceMediaFileName,
+  deviceAlbumDirectory,
   deviceMediaFilePath,
   deviceUploadDirectory,
   mobileUploadManifestSchema,
@@ -312,7 +313,7 @@ async function streamResponseToFile(
 
 /**
  * Stages media from the authenticated bridge endpoint (Cloudflare R2 proxy) into
- * an isolated Windows temp folder, pushes it to `/sdcard/DCIM/LivouUpload/<jobId>/`,
+ * an isolated Windows temp folder, pushes it to `/sdcard/DCIM/LivouUpload/<jobId>/Livou/`,
  * verifies remote byte sizes, indexes Android MediaStore, and cleans up afterwards.
  */
 export function createMobileMediaStager(options: {
@@ -497,7 +498,7 @@ export function createMobileMediaStager(options: {
         timeoutMs: 15_000,
         signal: externalSignal,
       })
-      await runAdb(['-s', serial, 'shell', 'mkdir', '-p', remoteDir], {
+      await runAdb(['-s', serial, 'shell', 'mkdir', '-p', deviceAlbumDirectory(safeJobId)], {
         timeoutMs: 15_000,
         signal: externalSignal,
       })

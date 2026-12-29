@@ -20,6 +20,7 @@ import {
   type MobileFlowStep,
   type MobileFlowUpload,
 } from '../protocol/mobile-flow'
+import { DEVICE_ALBUM_NAME } from '../protocol/mobile-upload-media'
 import {
   canonicalProfileUrl,
   delay,
@@ -131,7 +132,10 @@ function matchTarget(
   return null
 }
 
-/** The newest `count` tiles of a gallery, row by row; null while fewer are on the screen. */
+/**
+ * The tiles of our own album, row by row; null unless there are exactly `count`. More of them means
+ * this is another album, and pressing on would publish somebody's private photos.
+ */
 export function findPhotoTiles(
   elements: readonly ScreenElement[],
   target: readonly string[],
@@ -145,16 +149,14 @@ export function findPhotoTiles(
         element.y !== undefined &&
         isTappable(element) &&
         !isCameraGalleryTile(element) &&
-        !/\bvideo\b|\b\d{1,2}:\d{2}\b/i.test(`${element.text} ${element.label}`) &&
         matchesCompiledMatcher(element, matcher),
     )
-    if (tiles.length < count) continue
+    if (tiles.length === 0) continue
+    if (tiles.length !== count) return null
     const top = (element: ScreenElement) => element.y ?? 0
     const sameRow = (a: ScreenElement, b: ScreenElement) =>
       Math.abs(top(a) - top(b)) <= Math.max(20, (a.height ?? 0) / 2)
-    return tiles
-      .sort((a, b) => (sameRow(a, b) ? (a.x ?? 0) - (b.x ?? 0) : top(a) - top(b)))
-      .slice(0, count)
+    return tiles.sort((a, b) => (sameRow(a, b) ? (a.x ?? 0) - (b.x ?? 0) : top(a) - top(b)))
   }
   return null
 }
@@ -426,6 +428,7 @@ function createFlowPlayer(invokeTool: MobileToolInvoker, options?: FlowEngineOpt
           return undefined
         case 'tap': {
           const { element, elements } = await findOnScreen(action.target)
+          if (action.unlessSelected && (element.selected || element.checked)) return 'Sudah menyala'
           assertTapAllowed(element, elements)
           await tap(element)
           return undefined
@@ -533,7 +536,7 @@ function createFlowPlayer(invokeTool: MobileToolInvoker, options?: FlowEngineOpt
           const tiles = await find(
             (elements) => findPhotoTiles(elements, action.target, count),
             findTimeoutMs,
-            `${count} foto yang baru disalin tidak terlihat semua di galeri`,
+            `Album ${DEVICE_ALBUM_NAME} harus terbuka dan berisi tepat ${count} foto`,
           )
           for (let index = action.firstPicked ? 1 : 0; index < count; index += 1) {
             // A tray with the chosen photos can push the grid, so look again before every press.
@@ -541,10 +544,18 @@ function createFlowPlayer(invokeTool: MobileToolInvoker, options?: FlowEngineOpt
             await tap(current[index])
             await delay(stepDelayMs, signal)
           }
-          const picked = readPickedCount(await look())
+          const after = await look()
+          const picked = readPickedCount(after)
           if (picked !== null && picked !== count) {
             throw new FlowStepError(`Terpilih ${picked} foto, seharusnya ${count}`)
           }
+          // Some apps write 1, 2, 3 on the tiles, which proves the order of the slides.
+          findPhotoTiles(after, action.target, count)?.forEach((tile, index) => {
+            const shown = /^\d{1,2}$/.exec(tile.text.trim())?.[0]
+            if (shown && Number(shown) !== index + 1) {
+              throw new FlowStepError(`Foto ke-${index + 1} terpilih sebagai nomor ${shown}`)
+            }
+          })
           return `${count} foto`
         }
         case 'type_caption': {
