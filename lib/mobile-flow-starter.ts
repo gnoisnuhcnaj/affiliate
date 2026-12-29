@@ -3,7 +3,7 @@ import { and, desc, eq, isNotNull, isNull, ne, sql } from 'drizzle-orm'
 import type { DbConnection } from '@/db'
 import { mobileFlows } from '@/db/schema'
 import { isUploadKind, type MobileFlowAction, type MobileFlowStep } from '@/connector/protocol/mobile-flow'
-import { DEVICE_ALBUM_NAME } from '@/connector/protocol/mobile-upload-media'
+import { ALBUM_TOKEN } from '@/connector/protocol/mobile-upload-media'
 import type { MobileMcpPlatform } from './device-slot-types'
 import type { FlowScope } from './mobile-flows'
 
@@ -43,8 +43,8 @@ const CLOSE_KEYBOARD: MobileFlowStep = { id: 'tutup-keyboard', title: 'Tutup key
  */
 const OUR_ALBUM: MobileFlowStep = {
   id: 'album-livou',
-  title: 'Pilih album Livou',
-  action: { do: 'tap', target: [`exact:${DEVICE_ALBUM_NAME}`] },
+  title: 'Pilih album akun ini',
+  action: { do: 'tap', target: [`exact:${ALBUM_TOKEN}`] },
 }
 
 const OPEN_TIKTOK_ALBUMS: MobileFlowStep = {

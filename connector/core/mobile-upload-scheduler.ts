@@ -124,6 +124,7 @@ export interface MobileMediaStagerLike {
     jobId: string
     queueId: string
     expectedSerial: string
+    username?: string
     signal?: AbortSignal
   }): Promise<StagedJobMedia>
   cleanupJobMedia(input: {
@@ -571,6 +572,7 @@ export function createMultiDeviceUploadScheduler(options: {
                 jobId: job.stageId,
                 queueId: job.queueId,
                 expectedSerial: job.deviceSerial,
+                username: job.expectedUsername,
                 signal: jobSignal,
               })
             } catch (error) {
@@ -852,6 +854,7 @@ export function createMultiDeviceUploadScheduler(options: {
         jobId: run.runId,
         queueId: run.runId,
         expectedSerial: run.deviceSerial,
+        username: run.upload.expectedUsername,
         signal,
       })
       let outcome: MobileFlowOutcome | null = null

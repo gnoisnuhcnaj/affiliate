@@ -20,7 +20,7 @@ import {
   type MobileFlowStep,
   type MobileFlowUpload,
 } from '../protocol/mobile-flow'
-import { DEVICE_ALBUM_NAME } from '../protocol/mobile-upload-media'
+import { deviceAlbumName, resolveAlbumTarget } from '../protocol/mobile-upload-media'
 import {
   canonicalProfileUrl,
   delay,
@@ -100,7 +100,10 @@ interface FlowPlay {
   steps: readonly MobileFlowStep[]
   post?: MobileFlowPost
   /** File names in the order they have to appear in the post. */
-  upload?: Pick<MobileFlowUpload, 'caption' | 'productNames'> & { mediaFileNames: readonly string[] }
+  upload?: Pick<MobileFlowUpload, 'caption' | 'productNames'> & {
+    mediaFileNames: readonly string[]
+    album: string
+  }
 }
 
 /**
@@ -123,6 +126,12 @@ function readPermissionQuestion(elements: readonly ScreenElement[]): string | nu
   if (asked.length === 0) return null
   const message = asked.find(({ identifier }) => identifier.includes(':id/permission_message'))
   return (message?.text || message?.label || 'Izin aplikasi').trim().slice(0, 150)
+}
+
+function withAlbum(step: MobileFlowStep, album: string): MobileFlowStep {
+  if (!('target' in step.action) || !step.action.target) return step
+  const target = step.action.target.map((pattern) => resolveAlbumTarget(pattern, album))
+  return { ...step, action: { ...step.action, target } as MobileFlowAction }
 }
 
 function matchTarget(
@@ -552,11 +561,12 @@ function createFlowPlayer(invokeTool: MobileToolInvoker, options?: FlowEngineOpt
           return undefined
         }
         case 'pick_photos': {
-          const count = requireUpload().mediaFileNames.length
+          const { mediaFileNames, album } = requireUpload()
+          const count = mediaFileNames.length
           const tiles = await find(
             (elements) => findPhotoTiles(elements, action.target, count),
             findTimeoutMs,
-            `Album ${DEVICE_ALBUM_NAME} harus terbuka dan berisi tepat ${count} foto`,
+            `Album ${album} harus terbuka dan berisi tepat ${count} foto`,
           )
           for (let index = action.firstPicked ? 1 : 0; index < count; index += 1) {
             // A tray with the chosen photos can push the grid, so look again before every press.
@@ -737,17 +747,19 @@ export function createUploadFlowPreparer(
 ): UploadFlowPreparer {
   const play = createFlowPlayer(invokeTool, options)
   return async (job, mediaFileNames, session, signal) => {
+    const album = deviceAlbumName(job.expectedUsername)
     const { outcome, publishButton } = await play(
       {
         kind: session.steps.some((step) => step.action.do === 'pick_photos') ? 'upload_photos' : 'upload_post',
         platform: job.platform,
         deviceName: job.deviceName,
         deviceSerial: job.deviceSerial,
-        steps: session.steps,
+        steps: session.steps.map((step) => withAlbum(step, album)),
         upload: {
           caption: job.caption,
           productNames: flowNeedsProducts(job.platform) ? job.productNames : [],
           mediaFileNames,
+          album,
         },
       },
       { signal, onStep: session.onStep },

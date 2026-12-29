@@ -9,6 +9,7 @@ import {
   type MobileFlowStep,
 } from '@/connector/protocol/mobile-flow'
 import { confirmAppLaunches } from '@/connector/core/mobile-platform-uploader'
+import { deviceAlbumName, resolveAlbumTarget } from '@/connector/protocol/mobile-upload-media'
 import { createFakePhone, type FakeScreen } from './helpers/fake-phone'
 
 const POST: MobileFlowPost = {
@@ -430,7 +431,7 @@ describe('photo upload flow', () => {
   it('touches nothing when the screen shows a photo too many or too few', async () => {
     for (const options of [{ extra: true }, { missing: true }]) {
       const { places, result } = pick(options)
-      expect((await result).outcome).toMatchObject({ ok: false, failedStepId: 'foto', message: 'Album Livou harus terbuka dan berisi tepat 3 foto' })
+      expect((await result).outcome).toMatchObject({ ok: false, failedStepId: 'foto', message: 'Album KontenUji harus terbuka dan berisi tepat 3 foto' })
       expect(places).toEqual([])
     }
   })
@@ -496,5 +497,19 @@ describe('opening an app', () => {
     // A slow start is not a failed one.
     expect(await launches([home, 'Foreground app: Shopee (com.shopee.id), activity: HomeActivity'])).toBe(1)
     expect(await launches(['Foreground app: Izin (com.google.android.permissioncontroller), activity: x'])).toBe(1)
+  })
+})
+
+describe('the album of an upload', () => {
+  it('is named after the account that posts, in a form every phone accepts as a folder', () => {
+    expect(deviceAlbumName('@sliceoflivou')).toBe('sliceoflivou')
+    expect(deviceAlbumName('.Toko Baju_01/../x')).toBe('TokoBaju_01..x')
+    for (const nobody of [undefined, '', '@', '日本']) expect(deviceAlbumName(nobody)).toBe('KontenUji')
+  })
+
+  it('is filled in where a step names it, also in steps taught under the former name', () => {
+    expect(resolveAlbumTarget('exact:{album}', 'claryna.a')).toBe('exact:claryna.a')
+    expect(resolveAlbumTarget('exact:Livou', 'claryna.a')).toBe('exact:claryna.a')
+    expect(resolveAlbumTarget('exact:Livou Store', 'claryna.a')).toBe('exact:Livou Store')
   })
 })

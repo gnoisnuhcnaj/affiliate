@@ -558,6 +558,7 @@ describe('a carousel by phone', () => {
   const PHOTO_SCOPE: FlowScope = { workspaceId: WS, deviceId: 'hp-a', platform: 'tiktok', kind: 'upload_photos' }
   const PHOTO_STEPS: MobileFlowStep[] = [
     { id: 'buat', title: 'Buat', action: { do: 'tap', target: ['exact:Buat'] } },
+    { id: 'album', title: 'Pilih album', action: { do: 'tap', target: ['exact:{album}'] } },
     { id: 'foto', title: 'Pilih foto', action: { do: 'pick_photos', target: [`${TT}/bulat`] } },
     { id: 'lanjut', title: 'Lanjut', action: { do: 'tap', target: ['Berikutnya'] } },
     { id: 'caption', title: 'Isi caption', action: { do: 'type_caption', target: ['edittext'] } },
@@ -568,6 +569,7 @@ describe('a carousel by phone', () => {
       packages: ['com.ss.android.ugc.trill'],
       screens: {
         app: [{ text: 'Buat' }],
+        albums: [{ text: 'Camera' }, { text: 'sliceoflivou' }],
         gallery: [
           { id: `${TT}/bulat`, at: [100, 500] },
           { id: `${TT}/bulat`, at: [400, 500] },
@@ -578,7 +580,7 @@ describe('a carousel by phone', () => {
         filled: [{ type: 'EditText', text: CAPTION, at: [540, 300] }, { text: 'Posting', at: [540, 2200] }],
         posted: [{ text: 'Video berhasil diposting' }],
       },
-      routes: { launch: 'app', 'tap:Buat': 'gallery', 'tap:Berikutnya (3)': 'form', [`type:${CAPTION}`]: 'filled', 'tap:Posting': 'posted' },
+      routes: { launch: 'app', 'tap:Buat': 'albums', 'tap:sliceoflivou': 'gallery', 'tap:Berikutnya (3)': 'form', [`type:${CAPTION}`]: 'filled', 'tap:Posting': 'posted' },
     })
 
   async function addCarousel(id: string, lastSlide = 'jpg') {
