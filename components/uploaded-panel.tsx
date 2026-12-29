@@ -334,7 +334,8 @@ export function UploadedPanel({ initialCartIncomplete = false }: { initialCartIn
 
   const load = useCallback(async () => {
     if (!canViewUploaded) {
-      setRows([])
+      // Not known yet, rather than empty: access itself is still loading at first.
+      setRows(null)
       setLibraryItems([])
       setProductOptions([])
       setAccounts([])
@@ -438,6 +439,8 @@ export function UploadedPanel({ initialCartIncomplete = false }: { initialCartIn
       return true
     })
   }, [rows, platformFilter, cartIncompleteFilter, tagFilter, deviceFilter, range])
+
+  const countLabel = rows ? `${filtered.length} unggahan` : 'unggahan'
 
   // uploadedAt is yyyy-MM-dd so lexicographic compare sorts chronologically.
   const sorted = useMemo(() => {
@@ -1272,7 +1275,7 @@ export function UploadedPanel({ initialCartIncomplete = false }: { initialCartIn
 ) }] : []),
             ]}
             onReset={resetFilters}
-            resultLabel={`${filtered.length} unggahan`}
+            resultLabel={countLabel}
           />
           {cartIncompleteFilter && (
             <div className="flex items-center gap-1">
@@ -1300,7 +1303,7 @@ export function UploadedPanel({ initialCartIncomplete = false }: { initialCartIn
             </Button>
           )}
           <span className="text-sm text-muted-foreground max-md:hidden">
-            {filtered.length} unggahan
+            {rows && countLabel}
           </span>
         </div>
         </div>
